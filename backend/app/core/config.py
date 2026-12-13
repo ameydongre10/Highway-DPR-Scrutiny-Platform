@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     BENCHMARKS_DIR: str = "./benchmarks"
     ENABLE_DEMO_SEED: bool = True
     ENABLE_PUBLIC_DEMO_CREDENTIALS: bool = True
+    BOOTSTRAP_ADMIN_USERNAME: str = ""
+    BOOTSTRAP_ADMIN_EMAIL: str = "admin@nhai.gov.in"
+    BOOTSTRAP_ADMIN_PASSWORD: str = ""
 
     # Upload Limits
     MAX_UPLOAD_SIZE_MB: int = 250

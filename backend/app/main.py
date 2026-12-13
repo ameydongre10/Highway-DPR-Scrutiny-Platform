@@ -12,11 +12,48 @@ import app.models  # noqa: F401
 settings = get_settings()
 
 
+def bootstrap_admin_if_configured(db) -> bool:
+    """Create initial production ADMIN from environment secrets if not already present."""
+    if not settings.BOOTSTRAP_ADMIN_USERNAME or not settings.BOOTSTRAP_ADMIN_PASSWORD:
+        return False
+    if len(settings.BOOTSTRAP_ADMIN_PASSWORD) < 10:
+        raise ValueError("BOOTSTRAP_ADMIN_PASSWORD must be at least 10 characters.")
+
+    from app.core.audit import record_audit_event
+    from app.core.security import hash_password
+    from app.models.core import User
+
+    existing = db.query(User).filter(User.username == settings.BOOTSTRAP_ADMIN_USERNAME).first()
+    if existing:
+        return False
+
+    admin_user = User(
+        username=settings.BOOTSTRAP_ADMIN_USERNAME,
+        email=settings.BOOTSTRAP_ADMIN_EMAIL or f"{settings.BOOTSTRAP_ADMIN_USERNAME}@nhai.local",
+        full_name="NHAI Chief Administrator",
+        role="ADMIN",
+        password_hash=hash_password(settings.BOOTSTRAP_ADMIN_PASSWORD),
+        is_active=True,
+    )
+    db.add(admin_user)
+    db.flush()
+    record_audit_event(
+        db,
+        user_id=admin_user.id,
+        user_role="SYSTEM",
+        action="BOOTSTRAP_ADMIN_CREATED",
+        justification=f"Provisioned initial ADMIN '{admin_user.username}' from environment configuration.",
+    )
+    db.commit()
+    return True
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
+        bootstrap_admin_if_configured(db)
         from app.benchmarks.seed import seed_benchmarks_and_users
         seed_benchmarks_and_users(db, force_reseed_benchmarks=False)
     finally:

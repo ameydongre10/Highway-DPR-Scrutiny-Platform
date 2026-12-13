@@ -143,3 +143,27 @@ def test_rbac_and_security_controls(client):
     )
     assert sqli.status_code == 200
     assert isinstance(sqli.json(), list)
+
+    # 8. Production bootstrap admin helper creates ADMIN idempotently from env
+    from app.core.database import SessionLocal
+    from app.main import bootstrap_admin_if_configured, settings as app_settings
+
+    orig_u, orig_p = app_settings.BOOTSTRAP_ADMIN_USERNAME, app_settings.BOOTSTRAP_ADMIN_PASSWORD
+    try:
+        app_settings.BOOTSTRAP_ADMIN_USERNAME = "prod_boot_admin"
+        app_settings.BOOTSTRAP_ADMIN_PASSWORD = "ProdStrongPassword#2026"
+        db = SessionLocal()
+        try:
+            assert bootstrap_admin_if_configured(db) is True
+            assert bootstrap_admin_if_configured(db) is False  # idempotent
+        finally:
+            db.close()
+        boot_login = client.post(
+            "/api/v1/auth/login",
+            json={"username": "prod_boot_admin", "password": "ProdStrongPassword#2026"},
+        )
+        assert boot_login.status_code == 200
+        assert boot_login.json()["user"]["role"] == "ADMIN"
+    finally:
+        app_settings.BOOTSTRAP_ADMIN_USERNAME = orig_u
+        app_settings.BOOTSTRAP_ADMIN_PASSWORD = orig_p
