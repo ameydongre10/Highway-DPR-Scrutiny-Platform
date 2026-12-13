@@ -499,6 +499,10 @@ def _extract_pdf_tables(
 
         first, headers, kept = split_header(rows)
         if not kept:
+            # Only the heading rows fit on this page: the values open the next one
+            columns = [" ".join(" ".join(str(c or "").split()) for c in col).strip().lower() for col in zip(*rows)]
+            if _keyword_cells(columns, _HEADER_KEYWORDS) >= 2:
+                context = _TableContext(columns, heading)
             continue
         if first == 0:
             if table_no == 0 and len(carried.headers) == len(kept):
@@ -511,7 +515,8 @@ def _extract_pdf_tables(
             unread = unread or _technical_keyword_count(headers) >= 1
             context = _TableContext()
             continue
-        if heading is None and table_no == 0 and set(" ".join(headers).split()) == set(" ".join(carried.headers).split()):
+        repeats_headings = set(" ".join(headers).split()) == set(" ".join(carried.headers).split())
+        if heading is None and table_no == 0 and (repeats_headings or not carried.headers):
             heading = carried.structure
         context = _TableContext(headers, heading)
         before = _count_records(result)
@@ -524,6 +529,10 @@ def _extract_pdf_tables(
             read_areas.append(area)
         elif _technical_keyword_count(headers) >= 2:
             unread = True
+    # A heading printed after the last table belongs to the table that opens the next page
+    trailing = [ln["text"] for ln in lines if ln["bbox"] and ln["bbox"]["y0"] >= previous_bottom]
+    if next_heading := next((t for t in map(structure_type, reversed(trailing[-8:])) if t), None):
+        context = _TableContext(context.headers, next_heading)
     return read_areas, context, unread
 
 

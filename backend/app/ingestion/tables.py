@@ -103,8 +103,11 @@ def summary_records(rows: List[List[Any]]) -> List[Tuple[str, str, Dict[str, Any
             out.append(("STRUCTURE_COUNT", kind, {"structure_count": total - (count(row, retain_col) or 0)}, i))
         sub = re.match(r"sub[\s-]*estimate\s*no\.?\s*(\d+\s*[A-Z]?)\s*[:\-]", label, re.IGNORECASE)
         is_total = re.match(r"total civil cost\s*:?$", label, re.IGNORECASE)
-        if (sub or is_total) and amount_col is not None and amount_col < len(row):
-            m = re.search(r"\d[\d,]*(?:\.\d+)?", row[amount_col])
+        if sub or is_total:
+            # A table continued from the previous page has no "Amount" heading: take its last money value
+            money = [t for t in row if re.match(r"(?:rs\.?|₹)?\s*\d[\d,]{4,}(?:\.\d+)?$", t, re.IGNORECASE)]
+            cell = row[amount_col] if amount_col is not None and amount_col < len(row) else (money[-1] if money else "")
+            m = re.search(r"\d[\d,]*(?:\.\d+)?", cell)
             if m:
                 key = f"SUB-ESTIMATE {sub.group(1).replace(' ', '').upper()}" if sub else "TOTAL CIVIL COST"
                 out.append(("COST_SUMMARY", key, {"amount_inr": float(m.group(0).replace(",", "")), "label": label[:120]}, i))

@@ -61,6 +61,36 @@ def test_structures_listed_by_chainage_take_their_type_from_the_heading(tmp_path
     assert (got["LVUP@21+400"]["span"], got["LVUP@21+400"]["skew_deg"]) == ("1x12", 20.0)
 
 
+def test_heading_left_at_the_bottom_of_the_previous_page_still_names_the_table(tmp_path):
+    styles = getSampleStyleSheet()
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4).build([
+        Paragraph("Vehicle Underpasses (VUP)", styles["Heading3"]), Table(structure_table([["1", "20+250", "Yes", "1 x 20", "5.5", "-"]]), style=GRID),
+        Spacer(1, 20), Paragraph("Light Vehicle Underpasses (LVUP)", styles["Heading3"]), PageBreak(),
+        Table(structure_table([["1", "21+400", "Yes", "1 x 12", "4.0", "-"]]), style=GRID)])
+    assert [e.canonical_id for e in extract_pdf(tmp_path, buf.getvalue(), "SCHEDULES").entities] == ["VUP@20+250", "LVUP@21+400"]
+
+
+def test_heading_row_alone_at_the_end_of_a_page_is_used_for_the_rows_on_the_next(tmp_path):
+    table = structure_table([["1", "21+400", "Yes", "1 x 12", "4.0", "-"]])
+    vup = structure_table([["1", "20+250", "Yes", "1 x 20", "5.5", "-"]])
+    styles = getSampleStyleSheet()
+    buf = io.BytesIO()
+    SimpleDocTemplate(buf, pagesize=A4).build([
+        Paragraph("Vehicle Underpasses (VUP)", styles["Heading3"]), Table(vup, style=GRID), Spacer(1, 20),
+        Paragraph("Light Vehicle Underpasses (LVUP)", styles["Heading3"]), Table(table[:4], style=GRID), PageBreak(), Table(table[4:], style=GRID)])
+    res = extract_pdf(tmp_path, buf.getvalue(), "SCHEDULES")
+    assert [e.canonical_id for e in res.entities] == ["VUP@20+250", "LVUP@21+400"]
+    assert res.entities[1].attributes["span"] == "1x12"
+
+
+def test_cost_summary_continued_on_the_next_page_is_read(tmp_path):
+    head = ["Sr. No.", "Description", "Amount (Rs.)"]
+    res = extract_pdf(tmp_path, make_pdf(("Cost", [head, ["1", "Sub Estimate No. 1 : Road", "Rs. 10,00,000"]]),
+                                         ("Cost (contd.)", [["2", "Sub Estimate No. 2 : Drain", "Rs. 20,00,000"]])), "DPR")
+    assert [(e.canonical_id, e.attributes["amount_inr"]) for e in res.entities] == [("SUB-ESTIMATE 1", 1000000.0), ("SUB-ESTIMATE 2", 2000000.0)]
+
+
 def test_existing_structures_are_not_mixed_with_proposed_ones(tmp_path):
     rows = [["Sr. No.", "Existing Chainage (Km)", "Span (m)", "Skew"], ["1", "20+250", "1 x 20", "-"]]
     assert extract_pdf(tmp_path, make_pdf(("Minor Bridges", rows)), "SCHEDULES").entities == []
@@ -146,8 +176,21 @@ def test_curve_rules_by_severity_and_the_curves_own_design_speed(attrs, severity
     assert (f.severity, float(f.expected_value.split()[1])) == (severity, limit)
 
 
-def test_rounding_noise_is_not_a_violation():
-    assert check("IRC:SP:84-2019", "4-LANE_DIVIDED", {"vertical_gradient_pct": 3.304, "horizontal_radius_m": 399.9}) == []
+def test_value_rounded_just_past_a_limit_falls_to_the_next_rule():
+    (gradient,) = check("IRC:SP:84-2019", "4-LANE_DIVIDED", {"vertical_gradient_pct": 3.304})
+    (radius,) = check("IRC:SP:84-2019", "4-LANE_DIVIDED", {"horizontal_radius_m": 249.8})
+    assert (gradient.severity, gradient.expected_value) == ("MINOR", "<= 2.5 %")
+    assert (radius.severity, radius.expected_value) == ("MAJOR", ">= 400.0 m")
+    assert check("IRC:SP:84-2019", "4-LANE_DIVIDED", {"horizontal_radius_m": 399.9}) == []
+
+
+def test_concrete_item_that_mentions_subgrade_is_not_grouped_with_earthwork():
+    from app.engine.rules_loader import load_rule_pack
+    from app.engine.verifiers import _match_sor_item
+    items = load_rule_pack("MORTH-SOR-BASELINE")["items"]
+    text = "Cement Concrete Pavement (Construction of un-reinforced plain cement concrete pavement over a prepared sub base, laid on compacted subgrade)"
+    assert _match_sor_item(text, "CUM", items) is None
+    assert _match_sor_item("Excavation for roadway in ordinary soil", "CUM", items)["category"] == "EARTHWORK"
 
 
 # --- Cross-document checks -----------------------------------------------------------------------

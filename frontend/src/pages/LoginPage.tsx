@@ -159,7 +159,7 @@ export function LoginPage() {
             </div>
             <div>
               <div className="text-sm font-bold tracking-wide text-white">DPR SENTINEL</div>
-              <div className="text-xs text-slate-300 font-mono">NHAI Engineering Appraisal Platform</div>
+              <div className="text-xs text-slate-300 font-mono">Hackathon prototype · Not an official NHAI system</div>
             </div>
           </div>
 
@@ -189,8 +189,8 @@ export function LoginPage() {
           </h1>
           <p className="text-sm lg:text-base text-slate-300 leading-relaxed">
             Deterministic scrutiny across Technical Schedules (A–D), Civil 3D curve spreadsheets, GIS KML/KMZ
-            corridors, General Arrangement Drawings, and BOQ abstracts—with zero-hallucination Python math and
-            dual-pane PDF bounding-box evidence.
+            corridors, and BOQ abstracts, with rule-based calculations and the source page shown beside every
+            PDF finding.
           </p>
 
           {/* Corridor Verification Pipeline Strip */}
@@ -255,7 +255,7 @@ export function LoginPage() {
             </h2>
             <p className="text-xs text-slate-600 mt-1">
               {authTab === 'login'
-                ? 'Select your NHAI role profile and sign in, or launch the Read-Only Viewer Sandbox.'
+                ? 'Select a demo role profile and sign in, or launch the Read-Only Viewer Sandbox.'
                 : 'Public registration creates a read-only VIEWER account. An ADMIN can update your role later.'}
             </p>
           </div>
@@ -458,7 +458,7 @@ export function LoginPage() {
                 <span>
                   {sandboxBusy
                     ? 'Launching Sandbox...'
-                    : 'Explore Public NH-44 & NH-753B Sandbox (Read-Only Viewer)'}
+                    : 'Explore Public NH-44 Sandbox (Read-Only Viewer)'}
                 </span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>

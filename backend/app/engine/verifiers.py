@@ -13,7 +13,7 @@ from sklearn.metrics.pairwise import cosine_similarity
 
 from app.core.config import get_settings
 from app.engine.normalizer import format_meters_to_chainage
-from app.engine.rules_loader import is_rule_applicable, load_rule_pack, resolve_threshold
+from app.engine.rules_loader import ROUNDING_TOLERANCE, is_rule_applicable, load_rule_pack, resolve_threshold
 from app.engine.schedule_d import check_with_schedule_d
 from app.models.core import (
     BOQItem,
@@ -23,9 +23,6 @@ from app.models.core import (
     Project,
     ScheduleDeviation,
 )
-
-
-ROUNDING_TOLERANCE = 0.002  # 0.2 %: values this close to a limit are software rounding, not a design choice
 
 
 @dataclass
@@ -557,7 +554,7 @@ def verify_geometry_rules(
 # MODULE D: BOQ & FINANCIAL VERIFICATION (DECIMAL + TF-IDF + STRATIFIED MAD)
 # ---------------------------------------------------------------------------
 def _match_sor_item(description: str, unit: str, sor_items: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    desc_l = description.lower()
+    desc_l = description.lower()[:60]  # The item name; later text mentions other layers and materials
     unit_u = unit.upper().strip()
     best, best_score = None, 0
     for item in sor_items:

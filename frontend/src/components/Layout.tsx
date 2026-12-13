@@ -65,7 +65,7 @@ export function Layout() {
       <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
         <div>
           <div className="text-sm font-bold tracking-wide text-white">DPR SENTINEL</div>
-          <div className="text-[11px] text-slate-300 font-mono">NHAI Scrutiny Workbench</div>
+          <div className="text-[11px] text-slate-300 font-mono">Hackathon prototype</div>
         </div>
         <button
           className="lg:hidden p-1 text-slate-300 hover:text-white"
@@ -182,7 +182,7 @@ export function Layout() {
 
             {activeProject?.is_synthetic_benchmark && (
               <span className="px-2 py-0.5 text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded-sm">
-                SYNTHETIC / SANITIZED BENCHMARK
+                SYNTHETIC BENCHMARK
               </span>
             )}
           </div>

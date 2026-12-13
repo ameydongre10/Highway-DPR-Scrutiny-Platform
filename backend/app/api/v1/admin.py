@@ -102,7 +102,7 @@ def trigger_benchmark_seed(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(["ADMIN", "LEAD_ENGINEER"])),
 ):
-    """Ensure synthetic NH-44 and sanitized NH-753B benchmark packages are seeded and scrutinized."""
+    """Ensure the synthetic benchmark packages are seeded and scrutinized."""
     from app.benchmarks.seed import seed_benchmarks_and_users
 
     summary = seed_benchmarks_and_users(db, force_reseed_benchmarks=True)

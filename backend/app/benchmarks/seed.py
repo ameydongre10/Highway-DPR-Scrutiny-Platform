@@ -1,4 +1,4 @@
-"""Synthetic NH-44 and sanitized NH-753B benchmark package generator & demo RBAC seeder.
+"""Synthetic NH-44 and six-lane demo benchmark package generator & demo RBAC seeder.
 
 NOTE: All generated projects are explicitly flagged is_synthetic_benchmark=True and
 are strictly for deterministic verification testing and evaluation.
@@ -210,7 +210,7 @@ def _store_doc(
 
 
 def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False) -> Dict:
-    """Seed RBAC accounts (when demo enabled) and synthetic NH-44 / NH-753B packages."""
+    """Seed RBAC accounts (when demo enabled) and the synthetic demo packages."""
     if not settings.ENABLE_DEMO_SEED:
         return {"seeded": False, "reason": "ENABLE_DEMO_SEED=false"}
 
@@ -218,8 +218,8 @@ def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False
     default_pw = os.environ.get("DEMO_USER_PASSWORD", "Sentinel@2026!")
     role_specs = [
         ("admin_nhai", "admin@nhai-sentinel.local", "Chief Scrutiny Administrator", "ADMIN"),
-        ("lead_eng", "lead.engineer@nhai-sentinel.local", "Shri R.K. Deshmukh (GM Tech)", "LEAD_ENGINEER"),
-        ("reviewer_1", "reviewer@nhai-sentinel.local", "Er. Ananya Verma (Highway Review)", "REVIEWER"),
+        ("lead_eng", "lead.engineer@nhai-sentinel.local", "Demo Lead Engineer", "LEAD_ENGINEER"),
+        ("reviewer_1", "reviewer@nhai-sentinel.local", "Demo Reviewer", "REVIEWER"),
         ("consultant_dpr", "consultant@dpr-agency.local", "Apex Infra DPR Consultant", "CONSULTANT"),
         ("viewer_hq", "viewer@nhai-hq.local", "NHAI HQ Audit Observer", "VIEWER"),
     ]
@@ -349,18 +349,18 @@ def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False
         db.commit()
         execute_scrutiny_pipeline(db, job2.id)
 
-    # 3. Seed Sanitized NH-753B Benchmark (IRC:SP:87-2019 6-Lane)
-    nh753b = db.query(Project).filter(Project.project_code == "NH753B-SANITIZED-02").first()
-    if nh753b and force_reseed_benchmarks:
-        db.delete(nh753b)
+    # 3. Seed synthetic six-lane benchmark (IRC:SP:87-2019 6-Lane)
+    demo6 = db.query(Project).filter(Project.project_code == "DEMO-6LANE-02").first()
+    if demo6 and force_reseed_benchmarks:
+        db.delete(demo6)
         db.commit()
-        nh753b = None
+        demo6 = None
 
-    if not nh753b:
-        nh753b = Project(
-            project_code="NH753B-SANITIZED-02",
-            name="[SANITIZED BENCHMARK] NH-753B Six-Laning Corridor",
-            nh_number="NH-753B",
+    if not demo6:
+        demo6 = Project(
+            project_code="DEMO-6LANE-02",
+            name="[SYNTHETIC BENCHMARK] Demo Six-Laning Corridor",
+            nh_number="NH-DEMO",
             state="Maharashtra",
             road_configuration="6-LANE_DIVIDED",
             terrain_type="PLAIN",
@@ -371,31 +371,31 @@ def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False
             is_synthetic_benchmark=True,
             created_by=lead_id,
         )
-        db.add(nh753b)
+        db.add(demo6)
         db.flush()
         db.add(
             HighwayPackage(
-                project_id=nh753b.id,
-                package_code="NH753B-PKG-I",
-                title="Ch 0+000 to Ch 28+500 Six-Laning (Sanitized Benchmark)",
-                consultant_name="Sanitized Benchmark Consultant",
+                project_id=demo6.id,
+                package_code="DEMO-6LANE-PKG-I",
+                title="Ch 0+000 to Ch 28+500 Six-Laning (Synthetic Benchmark)",
+                consultant_name="Synthetic Benchmark DPR Studio",
                 length_km=28.5,
             )
         )
-        rev1_753 = Revision(
-            project_id=nh753b.id,
+        rev1_demo6 = Revision(
+            project_id=demo6.id,
             revision_label="R1",
             revision_number=1,
-            notes="Sanitized NH-753B baseline benchmark package",
+            notes="Synthetic six-lane benchmark package",
             created_by=lead_id,
         )
-        db.add(rev1_753)
+        db.add(rev1_demo6)
         db.flush()
 
-        dpr_753 = _make_pdf_bytes(
+        dpr_demo6 = _make_pdf_bytes(
             [
                 [
-                    "SANITIZED NH-753B DPR REPORT - SIX-LANING (IRC:SP:87-2019)",
+                    "SYNTHETIC DEMO DPR REPORT - SIX-LANING (IRC:SP:87-2019)",
                     "Corridor: 0+000 to 28+500 MCW",
                     "Curve HC-10 at Ch 9+150 on MCW: R = 480 m, E = 4.5 %, Ls = 75 m",
                     "Curve HC-11 at Ch 18+700 on MCW: R = 310 m, E = 5.5 %, Ls = 50 m",
@@ -421,10 +421,10 @@ def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False
         boq_buf = io.BytesIO()
         wb_boq.save(boq_buf)
 
-        kml_753 = """<?xml version="1.0" encoding="UTF-8"?>
+        kml_demo6 = """<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
   <Document>
-    <name>NH-753B Sanitized Alignment</name>
+    <name>Synthetic Demo Alignment</name>
     <Placemark>
       <name>MCW Main Alignment (0+000 to 28+500)</name>
       <ExtendedData>
@@ -432,42 +432,42 @@ def seed_benchmarks_and_users(db: Session, force_reseed_benchmarks: bool = False
         <Data name="end_chainage"><value>28+500</value></Data>
       </ExtendedData>
       <LineString>
-        <coordinates>74.2210,21.3750,0 74.2850,21.3980,0 74.3540,21.4210,0</coordinates>
+        <coordinates>78.2210,20.3750,0 78.2850,20.3980,0 78.3540,20.4210,0</coordinates>
       </LineString>
     </Placemark>
     <Placemark>
       <name>VUP-02</name>
       <description>VUP-02 MCW Ch 11+500</description>
       <ExtendedData><Data name="chainage"><value>11+500</value></Data></ExtendedData>
-      <Point><coordinates>74.2720,21.3940,0</coordinates></Point>
+      <Point><coordinates>78.2720,20.3940,0</coordinates></Point>
     </Placemark>
   </Document>
 </kml>""".encode("utf-8")
 
-        _store_doc(db, nh753b, rev1_753, "NH753B_DPR_Sanitized.pdf", "DPR", ".pdf", "application/pdf", dpr_753, lead_id)
-        _store_doc(db, nh753b, rev1_753, "NH753B_Schedule_B.xlsx", "SCHEDULES", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sb_buf.getvalue(), lead_id)
-        _store_doc(db, nh753b, rev1_753, "NH753B_BOQ.xlsx", "BOQ", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", boq_buf.getvalue(), lead_id)
-        _store_doc(db, nh753b, rev1_753, "NH753B_Alignment.kml", "ALIGNMENT", ".kml", "application/vnd.google-earth.kml+xml", kml_753, lead_id)
+        _store_doc(db, demo6, rev1_demo6, "Demo6_DPR_Synthetic.pdf", "DPR", ".pdf", "application/pdf", dpr_demo6, lead_id)
+        _store_doc(db, demo6, rev1_demo6, "Demo6_Schedule_B.xlsx", "SCHEDULES", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sb_buf.getvalue(), lead_id)
+        _store_doc(db, demo6, rev1_demo6, "Demo6_BOQ.xlsx", "BOQ", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", boq_buf.getvalue(), lead_id)
+        _store_doc(db, demo6, rev1_demo6, "Demo6_Alignment.kml", "ALIGNMENT", ".kml", "application/vnd.google-earth.kml+xml", kml_demo6, lead_id)
         db.commit()
 
-        job_753 = IngestionJob(project_id=nh753b.id, revision_id=rev1_753.id, status="QUEUED", started_by=lead_id)
-        db.add(job_753)
+        job_demo6 = IngestionJob(project_id=demo6.id, revision_id=rev1_demo6.id, status="QUEUED", started_by=lead_id)
+        db.add(job_demo6)
         db.commit()
-        execute_scrutiny_pipeline(db, job_753.id)
+        execute_scrutiny_pipeline(db, job_demo6.id)
 
     record_audit_event(
         db,
         user_id=lead_id,
         user_role="SYSTEM",
         action="BENCHMARK_SEED_VERIFIED",
-        justification="Synthetic NH-44 and Sanitized NH-753B benchmark packages initialized.",
+        justification="Synthetic NH-44 and six-lane demo benchmark packages initialized.",
     )
     db.commit()
-    return {"seeded": True, "projects": ["NH44-SYNTH-01", "NH753B-SANITIZED-02"]}
+    return {"seeded": True, "projects": ["NH44-SYNTH-01", "DEMO-6LANE-02"]}
 
 
 def ensure_viewer_sandbox_seeded(db: Session) -> User:
-    """Ensure read-only VIEWER sandbox account and synthetic NH-44/NH-753B benchmarks exist safely in production."""
+    """Ensure read-only VIEWER sandbox account and the synthetic NH-44 benchmark exist safely in production."""
     viewer = db.query(User).filter(User.username == "viewer_hq").first()
     if not viewer:
         viewer = User(

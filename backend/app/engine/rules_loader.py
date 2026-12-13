@@ -78,6 +78,7 @@ def snapshot_rule_version(db: Session, pack_id: str) -> RuleVersion:
     return rv
 
 
+ROUNDING_TOLERANCE = 0.002  # 0.2 %: values this close to a limit are software rounding, not a design choice
 _CONDITION_RE = re.compile(r"^(\w+)\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?)$")
 
 
@@ -92,7 +93,11 @@ def _condition_holds(applicability: Dict[str, Any], attributes: Dict[str, Any]) 
     value = attributes.get(m.group(1))
     if value is None:
         return bool(applicability.get("apply_if_unknown", False))
-    return evaluate_operator(float(value), m.group(2), float(m.group(3)))
+    limit, operator = float(m.group(3)), m.group(2)
+    # A value excused from one rule as rounding must still reach the next rule
+    if operator in ("<=", ">=") and abs(float(value) - limit) <= ROUNDING_TOLERANCE * limit:
+        return True
+    return evaluate_operator(float(value), operator, limit)
 
 
 def resolve_threshold(rule: Dict[str, Any], attributes: Dict[str, Any]) -> Optional[float]:
