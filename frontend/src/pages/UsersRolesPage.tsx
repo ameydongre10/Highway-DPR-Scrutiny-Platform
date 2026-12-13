@@ -43,7 +43,16 @@ export function UsersRolesPage() {
   }
 
   const toggleActive = async (u: any) => {
+    setMsg('')
     await api.patch(`/admin/users/${u.id}`, { is_active: !u.is_active })
+    setMsg(`Updated status for ${u.username}.`)
+    loadUsers()
+  }
+
+  const changeRole = async (u: any, newRole: string) => {
+    setMsg('')
+    await api.patch(`/admin/users/${u.id}`, { role: newRole })
+    setMsg(`Updated role for ${u.username} to ${newRole}.`)
     loadUsers()
   }
 
@@ -83,7 +92,17 @@ export function UsersRolesPage() {
                   <td className="font-mono text-xs font-semibold">{u.username}</td>
                   <td className="text-xs">{u.full_name}</td>
                   <td className="text-xs font-mono">{u.email}</td>
-                  <td className="font-mono text-xs">{u.role}</td>
+                  <td>
+                    <select
+                      value={u.role}
+                      onChange={(e) => changeRole(u, e.target.value)}
+                      className="px-2 py-1 text-xs font-mono border border-slate-300 bg-white rounded-sm"
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </td>
                   <td className="font-mono text-xs">{u.is_active ? 'ACTIVE' : 'DISABLED'}</td>
                   <td>
                     <button

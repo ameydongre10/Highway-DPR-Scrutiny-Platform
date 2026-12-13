@@ -23,6 +23,13 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class PublicRegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    email: EmailStr
+    full_name: str = Field(..., min_length=2, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
+
+
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
     email: EmailStr

@@ -40,6 +40,7 @@ interface WorkbenchContextValue {
   user: UserProfile | null
   loadingAuth: boolean
   login: (username: string, password: string) => Promise<void>
+  register: (payload: { username: string; email: string; full_name: string; password: string }) => Promise<void>
   loginViewerSandbox: () => Promise<void>
   logout: () => Promise<void>
   projects: ProjectSummary[]
@@ -115,6 +116,13 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
     await loadProjects()
   }
 
+  const register = async (payload: { username: string; email: string; full_name: string; password: string }) => {
+    const res = await api.post('/auth/register', payload)
+    setStoredTokens(res.data.access_token, res.data.refresh_token)
+    setUser(res.data.user)
+    await loadProjects()
+  }
+
   const loginViewerSandbox = async () => {
     const res = await api.post('/auth/viewer-sandbox')
     setStoredTokens(res.data.access_token, res.data.refresh_token)
@@ -143,6 +151,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
         user,
         loadingAuth,
         login,
+        register,
         loginViewerSandbox,
         logout,
         projects,

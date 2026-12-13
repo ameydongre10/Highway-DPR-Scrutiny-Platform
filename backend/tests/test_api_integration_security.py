@@ -168,6 +168,39 @@ def test_rbac_and_security_controls(client):
     assert email_login.status_code == 200
     assert email_login.json()["user"]["role"] == "REVIEWER"
 
+    # 10. Public registration strictly enforces VIEWER role (prevents privilege escalation) & ADMIN can promote later
+    reg_resp = client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": "public_user_1",
+            "email": "public1@example.com",
+            "full_name": "Public Observer",
+            "password": "StrongPassword99!",
+            "role": "ADMIN",  # Must be ignored by PublicRegisterRequest
+        },
+    )
+    assert reg_resp.status_code == 201
+    reg_data = reg_resp.json()
+    assert reg_data["user"]["role"] == "VIEWER"
+    pub_h = {"Authorization": f"Bearer {reg_data['access_token']}"}
+    assert (
+        client.post(
+            "/api/v1/projects",
+            json={"project_code": "PUB-BLOCK", "name": "Blocked", "nh_number": "NH-1", "state": "UP"},
+            headers=pub_h,
+        ).status_code
+        == 403
+    )
+    # ADMIN promotes registered user to REVIEWER
+    admin_h = auth_headers(client, "admin_nhai")
+    prom = client.patch(
+        f"/api/v1/admin/users/{reg_data['user']['id']}",
+        json={"role": "REVIEWER"},
+        headers=admin_h,
+    )
+    assert prom.status_code == 200
+    assert prom.json()["role"] == "REVIEWER"
+
     # 8. Production bootstrap admin helper creates ADMIN idempotently from env
     from app.core.database import SessionLocal
     from app.main import bootstrap_admin_if_configured, settings as app_settings

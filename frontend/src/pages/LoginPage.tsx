@@ -45,10 +45,17 @@ const ROLE_PROFILES = [
 ] as const
 
 export function LoginPage() {
-  const { login, loginViewerSandbox } = useWorkbench()
+  const { login, register, loginViewerSandbox } = useWorkbench()
+  const [authTab, setAuthTab] = useState<'login' | 'register'>('login')
   const [selectedRole, setSelectedRole] = useState<(typeof ROLE_PROFILES)[number]['role']>('LEAD_ENGINEER')
   const [username, setUsername] = useState('lead_eng')
   const [password, setPassword] = useState('')
+  const [regForm, setRegForm] = useState({
+    username: '',
+    email: '',
+    full_name: '',
+    password: '',
+  })
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -119,6 +126,23 @@ export function LoginPage() {
       )
     } finally {
       setSandboxBusy(false)
+    }
+  }
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setSubmitting(true)
+    try {
+      await register(regForm)
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail
+      setError(
+        detail ||
+          `Registration failed via ${API_BASE}. Ensure Render backend is awake and CORS_ORIGINS includes ${window.location.origin}.`
+      )
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -226,12 +250,46 @@ export function LoginPage() {
       <section className="lg:col-span-5 bg-white p-8 lg:p-12 flex items-center justify-center">
         <div className="w-full max-w-md space-y-5">
           <div>
-            <h2 className="text-2xl font-bold text-slate-900">Sign in to Workbench</h2>
+            <h2 className="text-2xl font-bold text-slate-900">
+              {authTab === 'login' ? 'Welcome back' : 'Register Officer Account'}
+            </h2>
             <p className="text-xs text-slate-600 mt-1">
-              Select your NHAI role profile and authenticate, or launch the Read-Only Viewer Sandbox.
+              {authTab === 'login'
+                ? 'Select your NHAI role profile and sign in, or launch the Read-Only Viewer Sandbox.'
+                : 'Public registration creates a read-only VIEWER account. An ADMIN can update your role later.'}
             </p>
           </div>
 
+          {/* Log In | Register Switcher */}
+          <div className="grid grid-cols-2 p-1 bg-slate-100 border border-slate-200 rounded-sm text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab('login')
+                setError('')
+              }}
+              className={`py-1.5 rounded-sm transition-colors ${
+                authTab === 'login' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab('register')
+                setError('')
+              }}
+              className={`py-1.5 rounded-sm transition-colors ${
+                authTab === 'register' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Register
+            </button>
+          </div>
+
+          {authTab === 'login' && (
+          <>
           {/* 5 RBAC Role Profile Tabs */}
           <div>
             <div className="text-xs font-semibold text-slate-700 mb-1.5">Officer Role Profile</div>
@@ -317,6 +375,74 @@ export function LoginPage() {
               <span>{submitting ? 'Authenticating...' : `Sign In as ${activeProfile.label}`}</span>
             </button>
           </form>
+          </>
+          )}
+
+          {authTab === 'register' && (
+          <>
+          {error && (
+            <div className="p-3 text-xs bg-red-50 border border-red-300 text-red-800 rounded-sm break-words">
+              {error}
+            </div>
+          )}
+          <form onSubmit={handleRegister} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Officer ID (Username)</label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={regForm.username}
+                onChange={(e) => setRegForm({ ...regForm, username: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-sm font-mono"
+                placeholder="e.g. er_sharma"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Official Email</label>
+              <input
+                type="email"
+                required
+                value={regForm.email}
+                onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-sm"
+                placeholder="officer@nhai.org"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={regForm.full_name}
+                onChange={(e) => setRegForm({ ...regForm, full_name: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-sm"
+                placeholder="Er. R. Sharma"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Password (min 8 characters)</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={regForm.password}
+                onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-sm"
+                placeholder="Create a strong password"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full inline-flex items-center justify-center gap-2 bg-nhai-navy hover:bg-blue-900 disabled:opacity-60 text-white text-sm font-semibold py-2.5 px-4 rounded-sm"
+            >
+              <span>{submitting ? 'Creating Account...' : 'Register as Viewer →'}</span>
+            </button>
+          </form>
+          </>
+          )}
 
           {demoInfo.viewer_sandbox_enabled !== false && (
             <div className="pt-3 border-t border-slate-200 space-y-2">

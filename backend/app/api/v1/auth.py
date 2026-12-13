@@ -11,12 +11,13 @@ from app.core.security import (
     create_access_token,
     create_refresh_token,
     get_current_user,
+    hash_password,
     hash_token,
     login_rate_limiter,
     verify_password,
 )
 from app.models.core import RefreshToken, User
-from app.schemas.api import LoginRequest, RefreshRequest, TokenResponse, UserOut
+from app.schemas.api import LoginRequest, PublicRegisterRequest, RefreshRequest, TokenResponse, UserOut
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 settings = get_settings()
@@ -79,6 +80,55 @@ def login_viewer_sandbox(request: Request, db: Session = Depends(get_db)):
         refresh_token=raw_refresh,
         expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
         user=UserOut.model_validate(viewer),
+    )
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def public_register(payload: PublicRegisterRequest, request: Request, db: Session = Depends(get_db)):
+    """Public self-registration strictly provisions read-only VIEWER role (prevents privilege escalation)."""
+    client_ip = request.client.host if request.client else "unknown"
+    login_rate_limiter.check_and_record(f"reg:{client_ip}")
+
+    uname = payload.username.strip()
+    email = payload.email.strip().lower()
+    if db.query(User).filter((User.username == uname) | (User.email == email)).first():
+        raise HTTPException(status_code=409, detail="Username or email already registered")
+
+    user = User(
+        username=uname,
+        email=email,
+        full_name=payload.full_name.strip(),
+        role="VIEWER",  # Strictly hardcoded; ADMIN must promote via /api/v1/admin/users/{id}
+        password_hash=hash_password(payload.password),
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()
+
+    access_token = create_access_token(user.id, user.username, user.role)
+    raw_refresh = create_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_refresh),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
+    )
+    record_audit_event(
+        db,
+        user_id=user.id,
+        user_role=user.role,
+        action="PUBLIC_VIEWER_REGISTERED",
+        justification=f"Self-registered read-only VIEWER account '{user.username}'",
+    )
+    db.commit()
+    db.refresh(user)
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+        user=UserOut.model_validate(user),
     )
 
 
