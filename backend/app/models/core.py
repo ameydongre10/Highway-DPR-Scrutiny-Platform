@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     Integer,
     JSON,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -99,7 +100,7 @@ class Revision(Base):
     revision_label: Mapped[str] = mapped_column(String(32), nullable=False)  # R1, R2, R3
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     notes: Mapped[str] = mapped_column(Text, default="")
-    gate1_status: Mapped[str] = mapped_column(String(32), default="PENDING")  # PENDING, BLOCKED, PASSED
+    gate1_status: Mapped[str] = mapped_column(String(32), default="PENDING")  # PENDING, BLOCKED, UNABLE_TO_VALIDATE, PASSED
     gate2_status: Mapped[str] = mapped_column(String(32), default="PENDING")  # PENDING, SIGNED_OFF, REJECTED
     gate2_signed_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     gate2_signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -119,6 +120,15 @@ class DocumentBlob(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     mime_type: Mapped[str] = mapped_column(String(128), nullable=False, default="application/octet-stream")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class BlobContent(Base):
+    """Database copy of an uploaded file, used when the host's local disk is wiped on restart."""
+
+    __tablename__ = "blob_contents"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
 
 
 class Document(Base):

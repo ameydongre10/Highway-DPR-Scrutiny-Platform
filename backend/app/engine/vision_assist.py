@@ -15,6 +15,31 @@ from app.models.core import Document, DocumentPage
 settings = get_settings()
 
 
+def _coverage_finding(doc: Document, page: int, *, title: str, description: str, extracted: str, severity: str = "MAJOR") -> FindingCandidate:
+    """Report content that was not checked, so that silence is never mistaken for compliance."""
+    return FindingCandidate(
+        category="EXTRACTION_COVERAGE",
+        severity=severity,
+        proof_class="UNABLE_TO_VALIDATE",
+        gate_1_blocker=False,
+        title=title,
+        description=description,
+        verification_method="Stage-1 Extraction Coverage Check",
+        extracted_value=extracted,
+        expected_value="Machine-readable values for every technical table",
+        evidences=[
+            EvidenceSpec(
+                document_id=doc.id,
+                document_sha256=doc.sha256,
+                page_number=page,
+                bbox=None,
+                comparison_role="PRIMARY",
+                extracted_snippet=doc.original_filename,
+            )
+        ],
+    )
+
+
 def run_quality_and_vision_gate(
     documents: List[Document],
     pages_by_doc: Dict[str, List[DocumentPage]],
@@ -46,6 +71,42 @@ def run_quality_and_vision_gate(
                             extracted_snippet=doc.extraction_error or doc.original_filename,
                         )
                     ],
+                )
+            )
+
+        flags = doc.quality_flags or {}
+        unread_pages = [i["page_number"] for i in flags.get("issues", []) if i["type"] == "UNREAD_TABLE"]
+        for issue in flags.get("issues", []):
+            if issue["type"] == "HIDDEN_SHEETS":
+                count = len(issue["detail"].split(", "))
+                findings.append(
+                    _coverage_finding(
+                        doc, 1, severity="ADVISORY",
+                        title=f"{count} Hidden Sheet(s) Not Checked: {doc.original_filename}",
+                        description=f"Hidden sheets were skipped because they usually hold superseded data: {issue['detail'][:600]}. Unhide any sheet that is part of the submission.",
+                        extracted=f"{count} hidden sheet(s)",
+                    )
+                )
+        if doc.extraction_status == "COMPLETED" and flags.get("checkable_records") == 0:
+            findings.append(
+                _coverage_finding(
+                    doc, 1,
+                    title=f"No Checkable Data Extracted: {doc.original_filename}",
+                    description=(
+                        f"The file was opened, but no {doc.category} values could be read from it, so none of its content was checked. "
+                        "Upload a searchable PDF or the native Excel file, or review it manually."
+                    ),
+                    extracted="0 checkable records",
+                )
+            )
+        elif unread_pages:
+            listed = ", ".join(str(p) for p in unread_pages[:20]) + (" ..." if len(unread_pages) > 20 else "")
+            findings.append(
+                _coverage_finding(
+                    doc, unread_pages[0],
+                    title=f"Tables Not Checked on {len(unread_pages)} Page(s): {doc.original_filename}",
+                    description=f"Technical tables on page(s) {listed} could not be read automatically and were not checked. Review them manually.",
+                    extracted=f"{len(unread_pages)} page(s) with unread tables",
                 )
             )
 

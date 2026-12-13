@@ -11,6 +11,8 @@ import zipfile
 
 import fitz  # PyMuPDF
 import openpyxl
+import pdfplumber
+from pdfplumber.utils.exceptions import PdfminerException
 from lxml import etree
 from PIL import Image
 
@@ -18,6 +20,15 @@ from app.engine.normalizer import (
     normalize_entity_id,
     normalize_track,
     parse_chainage_to_meters,
+)
+from app.ingestion.tables import (
+    CHAINAGE_RE,
+    ENTITY_TYPE,
+    chainage_label,
+    normalize_span,
+    split_header,
+    structure_type,
+    summary_records,
 )
 
 EXCEL_FORMULA_ERRORS = ("#REF!", "#DIV/0!", "#N/A", "#VALUE!", "#NAME?", "#NUM!")
@@ -153,6 +164,97 @@ def _to_decimal(val: Any) -> Decimal:
         return Decimal("0")
 
 
+_NUMBER_RE = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
+_PLAIN_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_RATIO_RE = re.compile(r"\d\s*(?:in|:)\s*\d", re.IGNORECASE)
+
+
+def _to_float(val: Any) -> Optional[float]:
+    """Return the first number in a cell ('5.5 m' -> 5.5), or None when the cell holds no usable number."""
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float, Decimal)):
+        return float(val)
+    text = str(val)
+    if _RATIO_RE.search(text):  # '1 in 40' is a ratio, not the value 1
+        return None
+    m = _NUMBER_RE.search(text)
+    return float(m.group(0).replace(",", "")) if m else None
+
+
+def _header_has(header: str, keyword: str) -> bool:
+    """Match a keyword at a word start; keywords of up to 3 letters must match the whole word."""
+    tail = r"(?![a-z0-9])" if len(keyword) <= 3 else ""
+    return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}{tail}", header) is not None
+
+
+_TECHNICAL_KEYWORDS = (
+    "chainage", "radius", "superelevation", "super elevation", "transition", "gradient", "clearance",
+    "quantity", "qty", "rate", "amount", "tcs", "typical cross", "pvi", "curve",
+)
+_HEADER_KEYWORDS = _TECHNICAL_KEYWORDS + (
+    "item", "description", "particular", "unit", "from", "to", "length", "structure", "bridge", "culvert",
+    "station", "track", "carriageway", "side", "id", "sl", "sr", "design ch", "span", "skew", "k value", "k-value", "tangent", "grade",
+)
+
+
+def _cell_texts(row: List[Tuple[Any, Any, str]]) -> List[str]:
+    return [" ".join(str(v if v is not None else (f if f is not None else "")).split()).lower() for f, v, _ in row]
+
+
+def _keyword_cells(texts: List[str], keywords: Tuple[str, ...]) -> int:
+    return sum(1 for t in texts if 0 < len(t) <= 60 and any(_header_has(t, k) for k in keywords))
+
+
+def _technical_keyword_count(texts: List[str]) -> int:
+    short = [t.lower() for t in texts if len(t) <= 60]
+    return sum(1 for k in _TECHNICAL_KEYWORDS if any(_header_has(t, k) for t in short))
+
+
+def _find_header(rows_raw: List[List[Tuple[Any, Any, str]]]) -> Tuple[int, List[str]]:
+    """Locate the header (merging a two-row header). Returns (index of first data row, header texts)."""
+    texts = [_cell_texts(r) for r in rows_raw[:15]]
+    scores = [_keyword_cells(t, _HEADER_KEYWORDS) for t in texts]
+    if not scores or max(scores) < 2:
+        return 0, []
+    idx = scores.index(max(scores))
+
+    def is_header_like(i: int) -> bool:
+        return (
+            0 <= i < len(texts)
+            and scores[i] >= 1
+            and sum(1 for t in texts[i] if t) >= 2
+            and not any(re.search(r"\d", t) for t in texts[i])
+        )
+
+    if is_header_like(idx + 1):
+        first, last = idx, idx + 1
+    elif is_header_like(idx - 1):
+        first, last = idx - 1, idx
+    else:
+        first, last = idx, idx
+    merged = [" ".join(p for p in parts if p) for parts in zip(*texts[first : last + 1])]
+    return last + 1, merged
+
+
+def _is_column_number_row(row: List[Tuple[Any, Any, str]]) -> bool:
+    """Detect the '1 | 2 | 3 | 4' row that often sits under a printed table header."""
+    cells = [t.strip("()") for t in _cell_texts(row) if t]
+    return len(cells) >= 3 and cells == [str(i) for i in range(1, len(cells) + 1)]
+
+
+def _clearance_param(canonical_id: str, context: str) -> Optional[str]:
+    """Map a clearance value to the rule parameter for its underpass type (None for bridges, ROBs etc.)."""
+    text = f"{canonical_id} {context}".upper()
+    if re.search(r"\b(?:LVUP|SVUP)\b|LIGHT VEHIC|SMALL(?:ER)? VEHIC", text):
+        return "lvup_vertical_clearance_m"
+    if re.search(r"\b(?:PUP|CUP)\b|PEDESTRIAN|CATTLE", text):
+        return "pup_vertical_clearance_m"
+    if re.search(r"\bVUP\b|VEHICULAR UNDERPASS", text):
+        return "vup_vertical_clearance_m"
+    return None
+
+
 _STRUCT_LINE_RE = re.compile(
     r"\b(?P<id>(?:MJB|MNB|ROB|RUB|VUP|LVUP|SVUP|PUP|CUP|HPC|BOX|SLAB|CULVERT|BRIDGE|HC|CURVE|PVI|TCS)[\s\-_#]*(?:[IVX]+|\d+[A-Z]?))\b",
     re.IGNORECASE,
@@ -173,9 +275,39 @@ _TCS_INTERVAL_RE = re.compile(
 )
 _LENGTH_M_RE = re.compile(r"\b(?:LEN(?:GTH)?\s*[=:]?\s*|L\s*=\s*)(\d+(?:\.\d+)?)\s*(KM|M)?\b", re.IGNORECASE)
 _DEVIATION_RE = re.compile(
-    r"(?:SCHEDULE[\s\-]*D|APPROVED\s+DEVIATION).*?(?P<from>(?:CH\.?\s*)?\d+\+\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(?P<to>(?:CH\.?\s*)?\d+\+\d+(?:\.\d+)?).*?(?P<param>horizontal_radius_m|superelevation_pct|transition_length_m|vertical_gradient_pct|vup_vertical_clearance_m|crest_k_value|sag_k_value)\s*[=:]?\s*(?P<val>\d+(?:\.\d+)?)(?:.*?REF(?:ERENCE)?\s*[=:]?\s*(?P<ref>[A-Z0-9/\-_]+))?",
+    r"(?:SCHEDULE[\s\-]*D|APPROVED\s+DEVIATION).*?(?P<from>(?:CH\.?\s*)?\d+\+\d+(?:\.\d+)?)\s*(?:to|-|–)\s*(?P<to>(?:CH\.?\s*)?\d+\+\d+(?:\.\d+)?).*?(?P<param>horizontal_radius_m|superelevation_pct|transition_length_m|vertical_gradient_pct|lvup_vertical_clearance_m|pup_vertical_clearance_m|vup_vertical_clearance_m|crest_k_value|sag_k_value)\s*[=:]?\s*(?P<val>\d+(?:\.\d+)?)(?:.*?REF(?:ERENCE)?\s*[=:]?\s*(?P<ref>[A-Z0-9/\-_]+))?",
     re.IGNORECASE,
 )
+
+
+_CALLOUT_RE = re.compile(
+    r"TYPE:?\s*(?P<type>[A-Z ]+?)\s*\n\s*CHAINAGE:?\s*(?P<ch>\d{1,4}\+\d{3})\b\s*\n\s*SPAN:?\s*(?P<span>[^\n]+)",
+    re.IGNORECASE,
+)
+
+
+def _scan_structure_callouts(lines: List[Dict[str, Any]], page_number: int, result: DocumentExtractionResult) -> None:
+    """Read 'TYPE / CHAINAGE / SPAN' labels printed beside structures on plan & profile sheets."""
+    text, starts = "", []
+    for ln in lines:
+        starts.append((len(text), ln.get("bbox")))
+        text += ln["text"].strip() + "\n"
+    for m in _CALLOUT_RE.finditer(text):
+        kind = structure_type(m.group("type"))
+        ch_m = parse_chainage_to_meters(m.group("ch"))
+        if not kind or ch_m is None:
+            continue
+        attributes: Dict[str, Any] = {"structure_type": kind}
+        if span := normalize_span(m.group("span")):
+            attributes["span"] = span
+        result.entities.append(
+            ExtractedEntityRecord(
+                entity_type=ENTITY_TYPE.get(kind, "BRIDGE"), canonical_id=f"{kind}@{chainage_label(ch_m)}",
+                raw_identifier=m.group("type").strip(), track="MCW", chainage_m=ch_m, page_number=page_number,
+                bbox=next((box for p, box in reversed(starts) if p <= m.start("ch")), None),
+                snippet=" ".join(m.group(0).split()), attributes=attributes,
+            )
+        )
 
 
 def _scan_text_lines_for_entities(
@@ -269,10 +401,9 @@ def _scan_text_lines_for_entities(
                 else:
                     attrs["crest_k_value"] = float(kv_m.group(1))
             if cl_m := _CLEARANCE_RE.search(text):
-                if etype == "PUP":
-                    attrs["pup_vertical_clearance_m"] = float(cl_m.group(1))
-                else:
-                    attrs["vup_vertical_clearance_m"] = float(cl_m.group(1))
+                clr_param = _clearance_param(canon_id, text)
+                if clr_param:
+                    attrs[clr_param] = float(cl_m.group(1))
 
             result.entities.append(
                 ExtractedEntityRecord(
@@ -288,6 +419,128 @@ def _scan_text_lines_for_entities(
                     attributes=attrs,
                 )
             )
+
+
+def _count_records(result: DocumentExtractionResult) -> int:
+    return len(result.entities) + len(result.segments) + len(result.boq_items) + len(result.deviations)
+
+
+def _add_summary_records(
+    rows: List[List[Any]],
+    page_number: int,
+    sheet: str,
+    result: DocumentExtractionResult,
+    bboxes: Optional[List[Optional[Dict[str, float]]]] = None,
+) -> int:
+    """Store structure totals and sub-estimate amounts for cross-document comparison."""
+    records = summary_records(rows)
+    for kind, key, attributes, i in records:
+        result.entities.append(
+            ExtractedEntityRecord(
+                entity_type=kind, canonical_id=key, raw_identifier=str(attributes.get("label", key)), track="MCW",
+                chainage_m=None, page_number=page_number, bbox=bboxes[i] if bboxes else None,
+                snippet=f"{sheet}: {key}", attributes=attributes,
+            )
+        )
+    return len(records)
+
+
+@dataclass
+class _TableContext:
+    """What the last table on a page passes on to a table that continues on the next page."""
+
+    headers: List[str] = field(default_factory=list)
+    structure: Optional[str] = None
+
+
+def _extract_pdf_tables(
+    page: Any,
+    page_num: int,
+    doc_category: str,
+    filename: str,
+    result: DocumentExtractionResult,
+    carried: _TableContext,
+    lines: List[Dict[str, Any]],
+) -> Tuple[List[Any], _TableContext, bool]:
+    """Read ruled tables on a page through the same semantics as Excel sheets.
+
+    Returns (areas of tables that were read, context for the next page, whether a technical table was
+    found that could not be read). Context is used only by the first table of the next page, when that
+    table starts directly with data or repeats the same headings.
+    """
+    read_areas: List[Any] = []
+    unread = False
+    context = _TableContext()
+    left, top, _, _ = page.bbox
+
+    def normalized(box: Tuple[float, float, float, float]) -> Optional[Dict[str, float]]:
+        x0, y0, x1, y1 = box
+        return _norm_bbox((x0 - left, y0 - top, x1 - left, y1 - top), float(page.width), float(page.height))
+
+    # One-column fragments are cells of a larger table's heading
+    tables = [t for t in page.find_tables() if max((len(r.cells) for r in t.rows), default=0) > 1]
+    tables.sort(key=lambda t: t.bbox[1])
+    previous_bottom = 0.0
+    for table_no, table in enumerate(tables):
+        area = normalized(table.bbox)
+        rows = table.extract()
+        bboxes = [normalized(r.bbox) for r in table.rows]
+        above = [
+            ln["text"] for ln in lines
+            if area and ln["bbox"] and previous_bottom <= ln["bbox"]["y0"] and ln["bbox"]["y1"] <= area["y0"] + 0.005
+        ]
+        previous_bottom = area["y1"] if area else previous_bottom
+        heading = next((t for t in map(structure_type, reversed(above[-8:])) if t), None)
+
+        if _add_summary_records(rows, page_num, filename, result, bboxes):
+            read_areas.append(area)
+            context = _TableContext()
+            continue
+
+        first, headers, kept = split_header(rows)
+        if not kept:
+            # Only the heading rows fit on this page: the values open the next one
+            columns = [" ".join(" ".join(str(c or "").split()) for c in col).strip().lower() for col in zip(*rows)]
+            if _keyword_cells(columns, _HEADER_KEYWORDS) >= 2:
+                context = _TableContext(columns, heading)
+            continue
+        if first == 0:
+            if table_no == 0 and len(carried.headers) == len(kept):
+                headers = carried.headers
+            else:
+                unread = unread or _technical_keyword_count([str(c or "") for c in rows[0]]) >= 1
+                context = _TableContext()
+                continue
+        elif _keyword_cells(headers, _HEADER_KEYWORDS) < 2:
+            unread = unread or _technical_keyword_count(headers) >= 1
+            context = _TableContext()
+            continue
+        repeats_headings = set(" ".join(headers).split()) == set(" ".join(carried.headers).split())
+        if heading is None and table_no == 0 and (repeats_headings or not carried.headers):
+            heading = carried.structure
+        context = _TableContext(headers, heading)
+        before = _count_records(result)
+        _parse_excel_sheet_semantics(
+            "Table", page_num, [[(r[c], r[c], "") for c in kept] for r in rows], doc_category, filename, result,
+            header=(first, headers), row_bboxes=bboxes, structure=heading,
+        )
+        is_nil = any(str(c or "").strip().lower() == "nil" for c in rows[first])
+        if _count_records(result) > before or is_nil:
+            read_areas.append(area)
+        elif _technical_keyword_count(headers) >= 2:
+            unread = True
+    # A heading printed after the last table belongs to the table that opens the next page
+    trailing = [ln["text"] for ln in lines if ln["bbox"] and ln["bbox"]["y0"] >= previous_bottom]
+    if next_heading := next((t for t in map(structure_type, reversed(trailing[-8:])) if t), None):
+        context = _TableContext(context.headers, next_heading)
+    return read_areas, context, unread
+
+
+def _inside_any(bbox: Optional[Dict[str, float]], areas: List[Any]) -> bool:
+    if not bbox:
+        return False
+    cx, cy = (bbox["x0"] + bbox["x1"]) / 2, (bbox["y0"] + bbox["y1"]) / 2
+    return any(a and a["x0"] <= cx <= a["x1"] and a["y0"] <= cy <= a["y1"] for a in areas)
 
 
 def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> DocumentExtractionResult:
@@ -307,6 +560,12 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
         )
         return result
 
+    table_pages: List[Any] = []
+    if doc_category not in ("DRAWINGS", "CAD"):
+        try:
+            table_pages = list(pdfplumber.open(str(file_path)).pages)
+        except Exception:  # Lines are still scanned; pages with technical tables are reported as unread
+            table_pages = []
     try:
         result.page_count = len(doc)
         if result.page_count == 0:
@@ -317,6 +576,7 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
             )
             return result
 
+        carried = _TableContext()
         for page_idx in range(result.page_count):
             page = doc[page_idx]
             page_num = page_idx + 1
@@ -328,7 +588,7 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
             char_count = len(stripped)
 
             # Extract line-level bounding boxes
-            text_dict = page.get_text("dict")
+            text_dict = page.get_text("dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
             lines_with_bbox: List[Dict[str, Any]] = []
             for block in text_dict.get("blocks", []):
                 if block.get("type") != 0:
@@ -344,26 +604,15 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
                         )
 
             # Estimate raster image DPI and scan coverage
-            images = page.get_images(full=True)
+            images = page.get_image_info()  # Sizes only: decoding every image is very slow on drawing sets
             est_dpi: Optional[float] = None
             max_img_cov = 0.0
             for img in images:
-                xref = img[0]
-                img_rects = page.get_image_rects(xref)
-                try:
-                    info = doc.extract_image(xref)
-                    px_w = info.get("width", 0)
-                    px_h = info.get("height", 0)
-                except Exception:
-                    px_w, px_h = 0, 0
-                for ir in img_rects:
-                    ir_w_in = max(ir.width / 72.0, 0.01)
-                    ir_h_in = max(ir.height / 72.0, 0.01)
-                    cov = (ir.width * ir.height) / max(width_pt * height_pt, 1.0)
-                    max_img_cov = max(max_img_cov, cov)
-                    if px_w > 0 and px_h > 0:
-                        dpi_val = min(px_w / ir_w_in, px_h / ir_h_in)
-                        est_dpi = dpi_val if est_dpi is None else min(est_dpi, dpi_val)
+                ir = fitz.Rect(img["bbox"])
+                max_img_cov = max(max_img_cov, (ir.width * ir.height) / max(width_pt * height_pt, 1.0))
+                if img["width"] > 0 and img["height"] > 0:
+                    dpi_val = min(img["width"] / max(ir.width / 72.0, 0.01), img["height"] / max(ir.height / 72.0, 0.01))
+                    est_dpi = dpi_val if est_dpi is None else min(est_dpi, dpi_val)
 
             is_scanned_low_dpi = bool(
                 images and char_count < 60 and (est_dpi is not None and est_dpi < 150.0)
@@ -402,7 +651,36 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
                     }
                 )
 
-            _scan_text_lines_for_entities(lines_with_bbox, page_num, doc_category, filename, result)
+            read_areas: List[Any] = []
+            unread_table = False
+            line_texts = [ln["text"] for ln in lines_with_bbox]
+            looks_technical = _technical_keyword_count(line_texts) >= 1 or any(
+                structure_type(t) or "estimate" in t.lower() for t in line_texts
+            )
+            if page_idx < len(table_pages) and (looks_technical or carried.headers):
+                table_page = table_pages[page_idx]
+                try:
+                    read_areas, carried, unread_table = _extract_pdf_tables(
+                        table_page, page_num, doc_category, filename, result, carried, lines_with_bbox
+                    )
+                except PdfminerException:  # Malformed object on this page
+                    carried, unread_table = _TableContext(), True
+                table_page.close()  # Release cached page objects to keep memory bounded
+            _scan_structure_callouts(lines_with_bbox, page_num, result)
+            _scan_text_lines_for_entities(
+                [ln for ln in lines_with_bbox if not _inside_any(ln["bbox"], read_areas)],
+                page_num, doc_category, filename, result,
+            )
+            got_values = any(
+                e.attributes or e.chainage_m is not None for e in result.entities if e.page_number == page_num
+            ) or any(r.page_number == page_num for r in (*result.segments, *result.deviations))
+            if not read_areas and not got_values:
+                # Column headings printed without ruled lines cannot be read reliably: say so instead of guessing
+                unread_table = unread_table or _technical_keyword_count(line_texts) >= 3
+            if unread_table and doc_category != "DRAWINGS":
+                result.quality_issues.append(
+                    {"type": "UNREAD_TABLE", "page_number": page_num, "detail": "Technical table found but its values could not be read."}
+                )
 
             result.pages.append(
                 ExtractedPageInfo(
@@ -422,6 +700,8 @@ def extract_pdf_document(file_path: Path, doc_category: str, filename: str) -> D
             del page
             del text_dict
     finally:
+        if table_pages:
+            table_pages[0].pdf.stream.close()
         doc.close()
 
     return result
@@ -431,8 +711,8 @@ def extract_excel_document(file_path: Path, doc_category: str, filename: str) ->
     """Extract Excel sheets, live formulas, cached values, formula errors, BOQ, alignment, and Schedule B."""
     result = DocumentExtractionResult()
     try:
-        wb_formulas = openpyxl.load_workbook(str(file_path), data_only=False, read_only=False)
-        wb_values = openpyxl.load_workbook(str(file_path), data_only=True, read_only=False)
+        wb_formulas = openpyxl.load_workbook(str(file_path), data_only=False, read_only=True)
+        wb_values = openpyxl.load_workbook(str(file_path), data_only=True, read_only=True)
     except Exception as exc:
         result.status = "FAILED"
         result.error_message = f"Unreadable Excel workbook: {exc}"
@@ -442,73 +722,82 @@ def extract_excel_document(file_path: Path, doc_category: str, filename: str) ->
         return result
 
     try:
-        sheet_names = wb_formulas.sheetnames
-        result.page_count = len(sheet_names)
-
-        for sheet_idx, sheet_name in enumerate(sheet_names, start=1):
-            ws_f = wb_formulas[sheet_name]
-            ws_v = wb_values[sheet_name]
-            rows_raw: List[List[Tuple[Any, Any, str]]] = []
+        result.page_count = len(wb_formulas.sheetnames)
+        hidden: List[str] = []
+        for sheet_idx, sheet_name in enumerate(wb_formulas.sheetnames, start=1):
+            if wb_formulas[sheet_name].sheet_state != "visible":
+                hidden.append(sheet_name)  # Superseded working sheets would create false findings
+                continue
+            rows_raw = _read_sheet_rows(wb_formulas[sheet_name], wb_values[sheet_name])
             non_empty_cells = 0
-
-            for r_idx in range(1, ws_f.max_row + 1):
-                row_data: List[Tuple[Any, Any, str]] = []
-                for c_idx in range(1, ws_f.max_column + 1):
-                    cell_f = ws_f.cell(row=r_idx, column=c_idx)
-                    cell_v = ws_v.cell(row=r_idx, column=c_idx)
-                    f_val = cell_f.value
-                    v_val = cell_v.value
-                    coord = cell_f.coordinate
-                    if f_val is not None or v_val is not None:
-                        non_empty_cells += 1
-
-                    # Detect live Excel formula errors in either formula string or cached value
-                    for candidate in (f_val, v_val):
-                        if isinstance(candidate, str):
-                            upper_c = candidate.strip().upper()
-                            for err_tok in EXCEL_FORMULA_ERRORS:
-                                if err_tok in upper_c:
-                                    result.formula_errors.append(
-                                        FormulaErrorRecord(
-                                            sheet_name=sheet_name,
-                                            cell_ref=coord,
-                                            row_number=r_idx,
-                                            formula=str(f_val or ""),
-                                            error_token=err_tok,
-                                        )
-                                    )
-                                    break
-                    row_data.append((f_val, v_val, coord))
-                rows_raw.append(row_data)
-
+            for row in rows_raw:
+                for f_val, v_val, coord in row:
+                    if f_val is None and v_val is None:
+                        continue
+                    non_empty_cells += 1
+                    token = next(
+                        (t for c in (v_val, f_val) if isinstance(c, str) for t in EXCEL_FORMULA_ERRORS if t in c.upper()), None
+                    )
+                    if token:
+                        result.formula_errors.append(
+                            FormulaErrorRecord(
+                                sheet_name=sheet_name, cell_ref=coord, row_number=int(re.sub(r"\D", "", coord)),
+                                formula=str(f_val or ""), error_token=token,
+                            )
+                        )
             result.pages.append(
                 ExtractedPageInfo(
-                    page_number=sheet_idx,
-                    width_pt=1000.0,
-                    height_pt=1000.0,
-                    estimated_dpi=None,
-                    char_count=non_empty_cells * 6,
-                    is_scanned_low_dpi=False,
-                    is_empty=(non_empty_cells == 0),
-                    has_raster_table=False,
-                    text=f"Sheet '{sheet_name}' ({ws_f.max_row} rows x {ws_f.max_column} cols)",
+                    page_number=sheet_idx, width_pt=1000.0, height_pt=1000.0, estimated_dpi=None,
+                    char_count=non_empty_cells * 6, is_scanned_low_dpi=False, is_empty=(non_empty_cells == 0),
+                    has_raster_table=False, text=f"Sheet '{sheet_name}' ({len(rows_raw)} rows read)",
                 )
             )
             if non_empty_cells == 0:
                 result.quality_issues.append(
-                    {
-                        "type": "EMPTY_ANNEXURE",
-                        "page_number": sheet_idx,
-                        "detail": f"Worksheet '{sheet_name}' is completely empty.",
-                    }
+                    {"type": "EMPTY_ANNEXURE", "page_number": sheet_idx, "detail": f"Worksheet '{sheet_name}' is completely empty."}
                 )
-
+            values = [[v if v is not None else f for f, v, _ in row] for row in rows_raw]
+            _add_summary_records(values, sheet_idx, sheet_name, result)
             _parse_excel_sheet_semantics(sheet_name, sheet_idx, rows_raw, doc_category, filename, result)
+        if hidden:
+            result.quality_issues.append({"type": "HIDDEN_SHEETS", "page_number": 1, "detail": ", ".join(hidden)})
     finally:
         wb_formulas.close()
         wb_values.close()
 
     return result
+
+
+_MAX_BLANK_ROWS = 300
+
+
+def _read_sheet_rows(ws_formulas: Any, ws_values: Any) -> List[List[Tuple[Any, Any, str]]]:
+    """Stream (formula, value, cell) rows, stopping after a long blank run.
+
+    Civil 3D exports can declare a million rows. Percent-formatted numbers become text such as '3.4%'.
+    """
+    for ws in (ws_formulas, ws_values):
+        ws.reset_dimensions()
+    rows: List[List[Tuple[Any, Any, str]]] = []
+    blank = 0
+    for row_f, row_v in zip(ws_formulas.iter_rows(), ws_values.iter_rows()):
+        row: List[Tuple[Any, Any, str]] = []
+        for i in range(max(len(row_f), len(row_v))):
+            cell_f = row_f[i] if i < len(row_f) else None
+            cell_v = row_v[i] if i < len(row_v) else None
+            f_val, v_val = getattr(cell_f, "value", None), getattr(cell_v, "value", None)
+            if isinstance(v_val, (int, float)) and not isinstance(v_val, bool):
+                if "%" in re.sub(r'"[^"]*"', "", cell_v.number_format or ""):
+                    v_val = f"{v_val * 100:.10g}%"
+            row.append((f_val, v_val, getattr(cell_f, "coordinate", None) or getattr(cell_v, "coordinate", "A0")))
+        if any(str(v if v is not None else (f if f is not None else "")).strip() for f, v, _ in row):
+            blank = 0
+        else:
+            blank += 1
+        rows.append(row)
+        if blank > _MAX_BLANK_ROWS:
+            break
+    return rows[: len(rows) - blank]
 
 
 def _parse_excel_sheet_semantics(
@@ -518,40 +807,54 @@ def _parse_excel_sheet_semantics(
     doc_category: str,
     filename: str,
     result: DocumentExtractionResult,
+    header: Optional[Tuple[int, List[str]]] = None,
+    row_bboxes: Optional[List[Optional[Dict[str, float]]]] = None,
+    structure: Optional[str] = None,
 ) -> None:
+    """Turn a table (Excel sheet, CSV or PDF table) into BOQ items, TCS segments or geometry entities.
+
+    `row_bboxes` is given only for PDF tables, where it supplies the evidence location of each row.
+    `structure` is the structure type named in the heading above a PDF table.
+    """
     if not rows_raw:
         return
-
-    # Find header row
-    header_idx = 0
-    headers: List[str] = []
-    for idx, row in enumerate(rows_raw[:15]):
-        texts = [str(c[1] if c[1] is not None else (c[0] or "")).strip().lower() for c in row]
-        joined = " ".join(texts)
-        if any(k in joined for k in ("item", "description", "chainage", "from", "curve", "radius", "pvi", "tcs", "quantity", "rate")):
-            header_idx = idx
-            headers = texts
-            break
-
+    is_pdf = row_bboxes is not None
+    first_data, headers = header if header is not None else _find_header(rows_raw)
     if not headers:
         return
+    data_rows = [
+        (i + 1, row, row_bboxes[i] if row_bboxes else None)
+        for i, row in enumerate(rows_raw)
+        if i >= first_data and not _is_column_number_row(row)
+    ]
 
     def find_col(*keywords: str) -> Optional[int]:
         for i, h in enumerate(headers):
-            if any(k in h for k in keywords):
+            if any(_header_has(h, k) for k in keywords):
                 return i
         return None
+
+    def in_km(c_idx: Optional[int]) -> bool:
+        return c_idx is not None and _header_has(headers[c_idx], "km")
+
+    def chainage(raw: Any, c_idx: Optional[int]) -> Optional[float]:
+        if in_km(c_idx):
+            if isinstance(raw, (int, float)) or _PLAIN_NUMBER_RE.fullmatch(str(raw or "").strip()):
+                return round(float(raw) * 1000.0, 3)
+        return parse_chainage_to_meters(raw)
 
     # 1. BOQ detection
     col_desc = find_col("description", "particular", "item name")
     col_qty = find_col("qty", "quantity")
     col_rate = find_col("rate", "unit rate")
     col_amt = find_col("amount", "total")
-    col_item = find_col("item no", "sl", "s.no", "boq")
+    col_item = find_col("item no", "sl", "sr", "s.no", "s. no", "boq")
     col_unit = find_col("unit", "uom")
 
-    if (doc_category == "BOQ" or "boq" in sheet_name.lower() or "boq" in filename.lower()) and col_desc is not None and (col_amt is not None or col_rate is not None):
-        for r_offset, row in enumerate(rows_raw[header_idx + 1 :], start=header_idx + 2):
+    is_boq = doc_category == "BOQ" or "boq" in sheet_name.lower() or "boq" in filename.lower()
+    # A recap (description and amount only) or a measurement sheet has nothing to multiply
+    if is_boq and None not in (col_desc, col_qty, col_rate, col_amt):
+        for r_offset, row, row_bbox in data_rows:
             def val(c_idx: Optional[int]) -> Any:
                 if c_idx is None or c_idx >= len(row):
                     return None
@@ -601,6 +904,7 @@ def _parse_excel_sheet_semantics(
                     stated_amount=amt,
                     is_lump_sum=is_ls,
                     formula_error=row_err,
+                    bbox=row_bbox,
                 )
             )
         return
@@ -610,23 +914,29 @@ def _parse_excel_sheet_semantics(
     col_to = find_col("to", "end ch", "end chainage")
     col_tcs = find_col("tcs", "typical cross")
     col_len = find_col("length", "len")
+    col_r = find_col("radius")
+    col_grad = find_col("gradient", "grade")
     col_track = find_col("track", "carriageway", "side")
 
-    if col_from is not None and col_to is not None:
-        for r_offset, row in enumerate(rows_raw[header_idx + 1 :], start=header_idx + 2):
+    # From/To tables of curves, gradients, RE walls, drains etc. are not carriageway (TCS) intervals
+    is_tcs_table = col_from is not None and col_to is not None and col_r is None and col_grad is None
+    if is_tcs_table and (col_tcs is not None or not is_pdf):
+        for r_offset, row, row_bbox in data_rows:
             def val(c_idx: Optional[int]) -> Any:
                 if c_idx is None or c_idx >= len(row):
                     return None
                 return row[c_idx][1] if row[c_idx][1] is not None else row[c_idx][0]
 
-            s_m = parse_chainage_to_meters(val(col_from))
-            e_m = parse_chainage_to_meters(val(col_to))
+            s_m = chainage(val(col_from), col_from)
+            e_m = chainage(val(col_to), col_to)
             if s_m is None or e_m is None:
                 continue
             tcs_raw = str(val(col_tcs) or "").strip()
             tcs_id = normalize_entity_id(tcs_raw, "TCS")[0] if tcs_raw else None
             track = normalize_track(str(val(col_track) or ""), sheet_name)
-            stated_len = float(_to_decimal(val(col_len))) if col_len is not None and val(col_len) is not None else None
+            stated_len = _to_float(val(col_len))
+            if stated_len is not None and in_km(col_len):
+                stated_len = round(stated_len * 1000.0, 3)
             result.segments.append(
                 ExtractedSegmentRecord(
                     track=track,
@@ -636,71 +946,120 @@ def _parse_excel_sheet_semantics(
                     tcs_id=tcs_id,
                     description=f"Sheet {sheet_name} row {r_offset}",
                     page_number=sheet_idx,
+                    bbox=row_bbox,
                 )
             )
+        if col_tcs is not None:
+            return
 
-    # 3. Geometry / Curves / PVIs / Structures
-    col_id = find_col("curve", "pvi", "structure", "id", "bridge", "culvert")
-    col_ch = find_col("chainage", "station", "apex ch")
-    col_r = find_col("radius")
-    col_se = find_col("superelevation", "e (%)")
+    def cell(row: List[Tuple[Any, Any, str]], c_idx: Optional[int]) -> Any:
+        if c_idx is None or c_idx >= len(row):
+            return None
+        return row[c_idx][1] if row[c_idx][1] is not None else row[c_idx][0]
+
+    col_ch = find_col("chainage", "station", "apex ch", "design ch")
+    col_clr = next(
+        (i for i, h in enumerate(headers) if "clearance" in h and not re.search(r"horizontal|lateral", h)), None
+    )
+
+    # 3. Structures listed by chainage under a heading such as "Minor Bridges"
+    col_kind = next((i for i, h in enumerate(headers) if re.search(r"(?:culvert|structure)\s+type|type of structure", h)), None)
+    is_list = (structure or col_kind is not None) and col_ch is not None and col_from is None and col_r is None
+    if is_list and "existing" not in headers[col_ch]:
+        col_skew = find_col("skew")
+        span_cols = [i for i, h in enumerate(headers) if re.search(r"span|nos\.?$|^x$", h) and i != col_ch]
+        added = False
+        for r_offset, row, row_bbox in data_rows:
+            ch_m = chainage(cell(row, col_ch), col_ch)
+            kind = structure_type(str(cell(row, col_kind) or "")) or structure
+            texts = _cell_texts(row)
+            if ch_m is None or not kind or _STRUCT_LINE_RE.search(" ".join(texts)):
+                continue
+            attributes: Dict[str, Any] = {"structure_type": kind}
+            if span_cols and (span := normalize_span("".join(texts[span_cols[0] : span_cols[-1] + 1]))):
+                attributes["span"] = span
+            if col_skew is not None:
+                attributes["skew_deg"] = _to_float(cell(row, col_skew)) or 0.0
+            clearance, param = _to_float(cell(row, col_clr)), _clearance_param(kind, "")
+            if clearance is not None and param:
+                attributes[param] = clearance
+            result.entities.append(
+                ExtractedEntityRecord(
+                    entity_type=ENTITY_TYPE.get(kind, "BRIDGE"), canonical_id=f"{kind}@{chainage_label(ch_m)}",
+                    raw_identifier=f"{kind} {chainage_label(ch_m)}", track="MCW", chainage_m=ch_m, page_number=sheet_idx,
+                    bbox=row_bbox, snippet=" | ".join(t for t in texts if t)[:240], attributes=attributes,
+                )
+            )
+            added = True
+        if added:
+            return
+
+    # 4. Geometry: curves, PVIs and structures with their own IDs
+    col_id = find_col("structure", "id", "bridge", "culvert", "curve", "pvi")
+    col_se = find_col("superelevation", "super elevation", "super-elevation", "e (%)")
     col_tr = find_col("transition", "ls")
     col_tan = find_col("tangent")
-    col_grad = find_col("gradient", "grade")
     col_k = find_col("k value", "k-value", "k_value")
-    col_clr = find_col("clearance")
+    col_speed = find_col("design speed")
+    grade_cols = [
+        i for i, h in enumerate(headers) if re.search(r"(?<![a-z])grad(?:e|ient)", h) and not re.search(r"change|diff", h)
+    ]
+    if col_id is None and col_ch is None and col_r is None:
+        return
 
-    if col_id is not None or col_ch is not None or col_r is not None:
-        for r_offset, row in enumerate(rows_raw[header_idx + 1 :], start=header_idx + 2):
-            def val(c_idx: Optional[int]) -> Any:
-                if c_idx is None or c_idx >= len(row):
-                    return None
-                return row[c_idx][1] if row[c_idx][1] is not None else row[c_idx][0]
-
-            raw_id = str(val(col_id) or f"ROW-{r_offset}").strip()
-            ch_m = parse_chainage_to_meters(val(col_ch))
-            if not raw_id and ch_m is None:
-                continue
-            inferred_type = "CURVE" if col_r is not None else ("PVI" if "pvi" in sheet_name.lower() or col_grad is not None else None)
+    for n, (r_offset, row, row_bbox) in enumerate(data_rows):
+        ch_m = chainage(cell(row, col_ch), col_ch)
+        radius = _to_float(cell(row, col_r)) or None  # 0 marks a straight
+        transition = _to_float(cell(row, col_tr))
+        if col_r is not None and radius is None and (transition is not None or ch_m is not None):
+            continue  # Straights, and spirals that are joined to their curve below
+        if col_r is not None and transition is None and col_tr is not None:
+            # Civil 3D lists spiral, arc and spiral on separate rows: the shorter spiral governs
+            spirals = [
+                _to_float(cell(data_rows[i][1], col_tr))
+                for i in (n - 1, n + 1)
+                if 0 <= i < len(data_rows) and _to_float(cell(data_rows[i][1], col_r)) is None
+            ]
+            transition = min((t for t in spirals if t is not None), default=None)
+        inferred_type = "CURVE" if col_r is not None else ("PVI" if "pvi" in sheet_name.lower() or grade_cols else None)
+        raw_id = str(cell(row, col_id) or "").strip()
+        if inferred_type and ch_m is not None and not re.search(r"(?:HC|CURVE|CRV|PVI)[\s\-_#.]*\d+$", raw_id, re.IGNORECASE):
+            raw_id = canon_id = f"{inferred_type}@{chainage_label(ch_m)}"
+            etype = inferred_type
+        else:
+            raw_id = raw_id or f"ROW-{r_offset}"
             canon_id, etype = normalize_entity_id(raw_id, inferred_type)
-            track = normalize_track(str(val(col_track) or ""), sheet_name)
-            attrs: Dict[str, Any] = {}
-            if col_r is not None and val(col_r) is not None:
-                attrs["horizontal_radius_m"] = float(_to_decimal(val(col_r)))
-            if col_se is not None and val(col_se) is not None:
-                attrs["superelevation_pct"] = float(_to_decimal(val(col_se)))
-            if col_tr is not None and val(col_tr) is not None:
-                attrs["transition_length_m"] = float(_to_decimal(val(col_tr)))
-            if col_tan is not None and val(col_tan) is not None:
-                attrs["tangent_length_m"] = float(_to_decimal(val(col_tan)))
-            if col_grad is not None and val(col_grad) is not None:
-                attrs["vertical_gradient_pct"] = abs(float(_to_decimal(val(col_grad))))
-            if col_k is not None and val(col_k) is not None:
-                k_val = float(_to_decimal(val(col_k)))
-                if "sag" in str(raw_id).lower() or "valley" in sheet_name.lower():
-                    attrs["sag_k_value"] = k_val
-                else:
-                    attrs["crest_k_value"] = k_val
-            if col_clr is not None and val(col_clr) is not None:
-                clr_val = float(_to_decimal(val(col_clr)))
-                if etype == "PUP":
-                    attrs["pup_vertical_clearance_m"] = clr_val
-                else:
-                    attrs["vup_vertical_clearance_m"] = clr_val
+        texts = _cell_texts(row)
+        grades = [abs(g) for g in (_to_float(cell(row, c)) for c in grade_cols) if g is not None]
+        attrs: Dict[str, Any] = {}
+        for param, number in (
+            ("horizontal_radius_m", radius),
+            ("superelevation_pct", _to_float(cell(row, col_se))),
+            ("transition_length_m", transition),
+            ("tangent_length_m", _to_float(cell(row, col_tan))),
+            ("vertical_gradient_pct", max(grades, default=None)),
+        ):
+            if number is not None:
+                attrs[param] = number
+        k_val = _to_float(cell(row, col_k))
+        if k_val is not None:
+            is_sag = any(re.search(r"\b(?:sag|valley)\b", t) for t in (*texts, sheet_name.lower()))
+            attrs["sag_k_value" if is_sag else "crest_k_value"] = k_val
+        clr_val = _to_float(cell(row, col_clr))
+        if clr_val is not None and (clr_param := _clearance_param(canon_id, " ".join(texts))):
+            attrs[clr_param] = clr_val
+        speed = _to_float(cell(row, col_speed))
+        if speed is not None and attrs:
+            attrs["design_speed_kmph"] = speed
 
-            if ch_m is not None or attrs:
-                result.entities.append(
-                    ExtractedEntityRecord(
-                        entity_type=etype,
-                        canonical_id=canon_id,
-                        raw_identifier=raw_id,
-                        track=track,
-                        chainage_m=ch_m,
-                        page_number=sheet_idx,
-                        snippet=f"{sheet_name}!R{r_offset}: {raw_id}",
-                        attributes=attrs,
-                    )
+        if attrs or (ch_m is not None and etype != "STRUCTURE"):  # A chainage alone identifies nothing
+            result.entities.append(
+                ExtractedEntityRecord(
+                    entity_type=etype, canonical_id=canon_id, raw_identifier=raw_id,
+                    track=normalize_track(str(cell(row, col_track) or ""), sheet_name), chainage_m=ch_m, page_number=sheet_idx,
+                    bbox=row_bbox, snippet=f"{sheet_name}!R{r_offset}: {raw_id}", attributes=attrs,
                 )
+            )
 
 
 def extract_csv_document(file_path: Path, doc_category: str, filename: str) -> DocumentExtractionResult:
@@ -747,6 +1106,7 @@ def extract_kml_or_kmz_document(file_path: Path, filename: str) -> DocumentExtra
         root = etree.fromstring(kml_bytes, parser=parser)
 
         placemarks = root.xpath(".//*[local-name()='Placemark']")
+        stations: Dict[float, List[float]] = {}
         for pm in placemarks:
             name_el = pm.xpath("./*[local-name()='name']")
             desc_el = pm.xpath("./*[local-name()='description']")
@@ -775,7 +1135,8 @@ def extract_kml_or_kmz_document(file_path: Path, filename: str) -> DocumentExtra
                         coords_parsed.append([lat, lon])
                 start_m = parse_chainage_to_meters(ext_data.get("start_chainage") or ext_data.get("from")) or 0.0
                 end_m = parse_chainage_to_meters(ext_data.get("end_chainage") or ext_data.get("to")) or 0.0
-                if coords_parsed:
+                # CAD exports hold thousands of drafting lines: in those, only lines that state a chainage are tracks
+                if coords_parsed and (end_m > start_m or len(placemarks) < 20):
                     result.segments.append(
                         ExtractedSegmentRecord(
                             track=track,
@@ -796,6 +1157,9 @@ def extract_kml_or_kmz_document(file_path: Path, filename: str) -> DocumentExtra
                 if len(parts) == 2:
                     lon = float(parts[0])
                     lat = float(parts[1])
+                    if CHAINAGE_RE.fullmatch(name):
+                        stations[parse_chainage_to_meters(name)] = [lat, lon]
+                        continue
                     ch_m = parse_chainage_to_meters(ext_data.get("chainage") or combined)
                     canon_id, etype = normalize_entity_id(name or "STATION")
                     result.entities.append(
@@ -812,6 +1176,22 @@ def extract_kml_or_kmz_document(file_path: Path, filename: str) -> DocumentExtra
                             attributes=ext_data,
                         )
                     )
+
+        for ch_m, (lat, lon) in sorted(stations.items()):
+            label = chainage_label(ch_m)
+            result.entities.append(
+                ExtractedEntityRecord(
+                    entity_type="STATION", canonical_id=f"STATION@{label}", raw_identifier=label, track="MCW",
+                    chainage_m=ch_m, lat=lat, lon=lon, snippet=f"Chainage label {label}",
+                )
+            )
+        if len(stations) >= 2 and not result.segments:
+            result.segments.append(
+                ExtractedSegmentRecord(
+                    track="MCW", start_chainage_m=min(stations), end_chainage_m=max(stations), stated_length_m=None, tcs_id=None,
+                    description="Alignment through chainage labels", geometry_coords=[stations[c] for c in sorted(stations)],
+                )
+            )
 
         result.pages.append(
             ExtractedPageInfo(

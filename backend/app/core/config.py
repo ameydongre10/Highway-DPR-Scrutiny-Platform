@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # Object Storage
     STORAGE_BACKEND: str = "local"  # "local" or "s3"
     LOCAL_STORAGE_DIR: str = "./data/blobs"
+    DB_FILE_COPY_MAX_MB: int = 50  # Local storage only: keep a database copy of files up to this size (0 = off)
     S3_ENDPOINT_URL: str = "http://localhost:9000"
     S3_ACCESS_KEY: str = "minioadmin"
     S3_SECRET_KEY: str = "minioadmin"
@@ -51,6 +52,7 @@ class Settings(BaseSettings):
 
     # Rules & Benchmarks
     RULES_DIR: str = "./rules"
+    SOR_REFERENCE_CHECK: bool = False  # The bundled rates are illustrative: enable only after loading real SoR rates
     BENCHMARKS_DIR: str = "./benchmarks"
     ENABLE_DEMO_SEED: bool = True
     ENABLE_PUBLIC_DEMO_CREDENTIALS: bool = True

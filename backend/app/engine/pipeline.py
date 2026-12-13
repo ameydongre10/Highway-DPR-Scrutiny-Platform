@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit_event
 from app.core.celery_app import celery_app
 from app.core.database import SessionLocal
-from app.core.storage import get_blob_store
+from app.core.storage import local_blob_path
+from app.engine.cross_document import SUGGESTED_ACTIONS, verify_cross_document
 from app.engine.gates import evaluate_gate_1
 from app.engine.rules_loader import snapshot_rule_version
 from app.engine.verifiers import (
@@ -19,7 +20,7 @@ from app.engine.verifiers import (
     verify_three_way_reconciliation,
 )
 from app.engine.vision_assist import run_quality_and_vision_gate
-from app.ingestion.extractors import dispatch_extraction
+from app.ingestion.extractors import DocumentExtractionResult, dispatch_extraction
 from app.models.core import (
     BOQItem,
     CanonicalEntity,
@@ -51,6 +52,14 @@ def _map_doc_role(category: str, filename: str) -> str:
     return category
 
 
+def _checkable_record_count(category: str, ext_res: DocumentExtractionResult) -> int:
+    """Count extracted records that a verification module can actually test."""
+    if category == "BOQ":
+        return len(ext_res.boq_items)
+    valued = [e for e in ext_res.entities if e.chainage_m is not None or e.attributes]
+    return len(valued) + len(ext_res.segments) + len(ext_res.deviations)
+
+
 def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
     """Execute Stages 1-5 deterministically for a project revision, persisting real progress."""
     job = db.query(IngestionJob).filter(IngestionJob.id == job_id).first()
@@ -78,6 +87,7 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
     job.pages_processed = 0
     job.total_pages = sum(max(d.page_count, 1) for d in documents)
     job.current_stage = "STAGE_1_EXTRACTION"
+    revision.gate1_status = "PENDING"  # A failed run must not keep an earlier verdict
     db.commit()
 
     # Clear prior derived scrutiny state for this revision before re-running cleanly
@@ -94,7 +104,6 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
     snapshot_rule_version(db, "MORTH-SOR-BASELINE")
     db.commit()
 
-    blob_store = get_blob_store()
     docs_by_id: Dict[str, Document] = {d.id: d for d in documents}
     pages_by_doc: Dict[str, List[DocumentPage]] = {}
     all_formula_errors: List[Dict] = []
@@ -107,13 +116,16 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
             doc.extraction_status = "PROCESSING"
             db.commit()
 
-            local_path = blob_store.get_local_path(doc.blob.storage_key)
+            local_path = local_blob_path(db, doc.blob)
             ext_res = dispatch_extraction(local_path, doc.file_ext, doc.category, doc.original_filename)
 
             doc.page_count = ext_res.page_count
             doc.extraction_status = ext_res.status
             doc.extraction_error = ext_res.error_message
-            doc.quality_flags = {"issues": ext_res.quality_issues}
+            doc.quality_flags = {
+                "issues": ext_res.quality_issues,
+                "checkable_records": _checkable_record_count(doc.category, ext_res),
+            }
 
             # Refresh DocumentPage index
             db.query(DocumentPage).filter(DocumentPage.document_id == doc.id).delete()
@@ -274,6 +286,9 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
                 )
             )
 
+        # 3A-2: TCS schedules, structure lists, structure totals and cost summaries across documents
+        candidates.extend(verify_cross_document(entities, segments, docs_by_id))
+
         # 3B: Schedule B continuity & arithmetic
         candidates.extend(verify_schedule_b(project, segments, docs_by_id))
 
@@ -318,12 +333,15 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
         # STAGE 5: PERSIST FINDINGS, EVIDENCE PROVENANCE & GATE 1 STATUS
         # ------------------------------------------------------------------
         persisted_findings: List[Finding] = []
+        stations = [e for e in entities if e.entity_type == "STATION" and e.lat is not None]
         for idx, cand in enumerate(candidates, start=1):
             f_code = f"FND-{revision.revision_label}-{idx:04d}"
             lat, lon = cand.lat, cand.lon
-            if (lat is None or lon is None) and cand.chainage_m is not None:
-                # Attach nearest real parsed alignment coordinate only if from same track; never fabricate!
-                pass
+            if (lat is None or lon is None) and cand.chainage_m is not None and stations:
+                nearest = min(stations, key=lambda e: abs(e.chainage_m - cand.chainage_m))
+                if abs(nearest.chainage_m - cand.chainage_m) <= 60.0:
+                    lat, lon = nearest.lat, nearest.lon
+            action = SUGGESTED_ACTIONS.get(cand.category)
 
             finding = Finding(
                 finding_code=f_code,
@@ -334,7 +352,7 @@ def execute_scrutiny_pipeline(db: Session, job_id: str) -> Dict:
                 proof_class=cand.proof_class,
                 gate_1_blocker=cand.gate_1_blocker,
                 title=cand.title[:255],
-                description=cand.description,
+                description=f"{cand.description} Suggested action: {action}" if action else cand.description,
                 rule_id=cand.rule_id,
                 rule_version=cand.rule_version,
                 clause_ref=cand.clause_ref,

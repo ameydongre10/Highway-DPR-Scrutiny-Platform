@@ -310,6 +310,7 @@ def get_gis_corridor(
             CanonicalEntity.revision_id == revision_id,
             CanonicalEntity.lat.is_not(None),
             CanonicalEntity.lon.is_not(None),
+            CanonicalEntity.entity_type != "STATION",
         )
         .all()
     )

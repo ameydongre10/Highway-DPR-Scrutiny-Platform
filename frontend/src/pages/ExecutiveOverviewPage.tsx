@@ -130,6 +130,13 @@ export function ExecutiveOverviewPage() {
                 <span className="inline-flex items-center gap-1 text-red-700">
                   <ShieldAlert className="w-4 h-4" /> Submission Blocked by Deterministic Failures
                 </span>
+              ) : rev?.gate1_status !== 'PASSED' ? (
+                <span className="inline-flex items-center gap-1 text-amber-700">
+                  <ShieldAlert className="w-4 h-4" />
+                  {rev?.gate1_status === 'UNABLE_TO_VALIDATE'
+                    ? 'Not Cleared: Some Content Could Not Be Checked'
+                    : 'Scrutiny Not Completed'}
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-emerald-700">
                   <CheckCircle2 className="w-4 h-4" /> Gate-1 Cleared for Officer Sign-off

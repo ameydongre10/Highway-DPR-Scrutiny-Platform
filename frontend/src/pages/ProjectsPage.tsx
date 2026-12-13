@@ -50,7 +50,7 @@ export function ProjectsPage() {
     try {
       await api.post('/admin/benchmarks/seed')
       await refreshProjects()
-      setMsg('Synthetic NH-44 & Sanitized NH-753B benchmark packages re-verified.')
+      setMsg('Synthetic benchmark packages re-verified.')
     } catch (e: any) {
       setErr(e?.response?.data?.detail || 'Benchmark seed failed.')
     } finally {
@@ -69,7 +69,7 @@ export function ProjectsPage() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-sm"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Re-run Synthetic NH-44 & NH-753B Benchmarks</span>
+            <span>Re-run Synthetic Benchmarks</span>
           </button>
         )}
       </div>

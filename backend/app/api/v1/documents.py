@@ -10,9 +10,9 @@ from app.core.audit import record_audit_event
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import ALL_ROLES, require_roles
-from app.core.storage import get_blob_store
+from app.core.storage import BlobUnavailableError, local_blob_path, save_blob
 from app.ingestion.extractors import SUPPORTED_EXTENSIONS
-from app.models.core import Document, DocumentBlob, DocumentPage, Project, Revision, User
+from app.models.core import Document, DocumentPage, Project, Revision, User
 
 router = APIRouter(prefix="/documents", tags=["Document Intake"])
 settings = get_settings()
@@ -47,7 +47,6 @@ async def upload_documents(
     if not proj or not rev:
         raise HTTPException(status_code=404, detail="Project or revision not found")
 
-    blob_store = get_blob_store()
     max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
     uploaded_records = []
 
@@ -70,18 +69,8 @@ async def upload_documents(
         if len(data) > max_bytes:
             raise HTTPException(status_code=413, detail=f"File '{safe_name}' exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.")
 
-        sha256, storage_key, size_bytes = blob_store.put_bytes(data, ext)
-
-        blob = db.query(DocumentBlob).filter(DocumentBlob.sha256 == sha256).first()
-        if not blob:
-            blob = DocumentBlob(
-                sha256=sha256,
-                storage_key=storage_key,
-                size_bytes=size_bytes,
-                mime_type=f.content_type or "application/octet-stream",
-            )
-            db.add(blob)
-            db.flush()
+        blob = save_blob(db, data, ext, f.content_type or "application/octet-stream")
+        sha256, size_bytes = blob.sha256, blob.size_bytes
 
         # Duplicate detection within same revision
         dup_doc = (
@@ -221,8 +210,10 @@ def stream_document_content(
     doc = db.query(Document).filter(Document.id == document_id).first()
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-    blob_store = get_blob_store()
-    data = blob_store.get_bytes(doc.blob.storage_key)
+    try:
+        data = local_blob_path(db, doc.blob).read_bytes()
+    except BlobUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail=str(exc)) from exc
     media_type = "application/pdf" if doc.file_ext == ".pdf" else doc.blob.mime_type
     return Response(
         content=data,

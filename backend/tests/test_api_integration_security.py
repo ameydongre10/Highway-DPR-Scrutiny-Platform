@@ -10,7 +10,7 @@ def test_benchmark_projects_seeded_and_verified(client):
     assert resp.status_code == 200
     codes = {p["project_code"]: p for p in resp.json()}
     assert "NH44-SYNTH-01" in codes
-    assert "NH753B-SANITIZED-02" in codes
+    assert "DEMO-6LANE-02" in codes
     assert codes["NH44-SYNTH-01"]["is_synthetic_benchmark"] is True
 
     nh44_id = codes["NH44-SYNTH-01"]["id"]
