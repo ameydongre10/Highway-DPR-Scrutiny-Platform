@@ -8,7 +8,7 @@ services:
   - type: web
     name: dpr-sentinel-api
     runtime: python
-    plan: starter
+    plan: free
     rootDir: .
     buildCommand: python -m pip install -r backend/requirements.txt
     startCommand: cd backend && python -m alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
