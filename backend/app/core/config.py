@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     BENCHMARKS_DIR: str = "./benchmarks"
     ENABLE_DEMO_SEED: bool = True
     ENABLE_PUBLIC_DEMO_CREDENTIALS: bool = True
+    ENABLE_VIEWER_SANDBOX: bool = True
     BOOTSTRAP_ADMIN_USERNAME: str = ""
     BOOTSTRAP_ADMIN_EMAIL: str = "admin@nhai.gov.in"
     BOOTSTRAP_ADMIN_PASSWORD: str = ""
@@ -68,7 +69,7 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
     @field_validator("DATABASE_URL")
     @classmethod

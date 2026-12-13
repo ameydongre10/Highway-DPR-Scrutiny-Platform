@@ -682,7 +682,11 @@ def _parse_excel_sheet_semantics(
                 else:
                     attrs["crest_k_value"] = k_val
             if col_clr is not None and val(col_clr) is not None:
-                attrs["vup_vertical_clearance_m"] = float(_to_decimal(val(col_clr)))
+                clr_val = float(_to_decimal(val(col_clr)))
+                if etype == "PUP":
+                    attrs["pup_vertical_clearance_m"] = clr_val
+                else:
+                    attrs["vup_vertical_clearance_m"] = clr_val
 
             if ch_m is not None or attrs:
                 result.entities.append(

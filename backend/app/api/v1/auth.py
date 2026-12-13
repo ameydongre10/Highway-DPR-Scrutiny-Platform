@@ -24,11 +24,16 @@ settings = get_settings()
 
 @router.get("/demo-info")
 def get_demo_info():
-    """Expose demo login hint ONLY when explicitly enabled in non-production environments."""
-    if not settings.ENABLE_PUBLIC_DEMO_CREDENTIALS or settings.APP_ENV == "production":
-        return {"demo_enabled": False}
+    """Expose privileged demo hints ONLY in non-production; expose read-only viewer sandbox flag."""
+    demo_enabled = settings.ENABLE_PUBLIC_DEMO_CREDENTIALS and settings.APP_ENV != "production"
+    base = {
+        "demo_enabled": demo_enabled,
+        "viewer_sandbox_enabled": settings.ENABLE_VIEWER_SANDBOX,
+    }
+    if not demo_enabled:
+        return base
     return {
-        "demo_enabled": True,
+        **base,
         "notice": "Synthetic benchmark & local evaluation mode only. Disabled in production.",
         "accounts": [
             {"username": "admin_nhai", "role": "ADMIN"},
@@ -40,13 +45,51 @@ def get_demo_info():
     }
 
 
+@router.post("/viewer-sandbox", response_model=TokenResponse)
+def login_viewer_sandbox(request: Request, db: Session = Depends(get_db)):
+    """Sign in strictly as read-only VIEWER for public synthetic benchmark exploration."""
+    if not settings.ENABLE_VIEWER_SANDBOX:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Read-only viewer sandbox is disabled on this deployment.",
+        )
+
+    from app.benchmarks.seed import ensure_viewer_sandbox_seeded
+
+    viewer = ensure_viewer_sandbox_seeded(db)
+    access_token = create_access_token(viewer.id, viewer.username, viewer.role)
+    raw_refresh = create_refresh_token()
+    rt = RefreshToken(
+        user_id=viewer.id,
+        token_hash=hash_token(raw_refresh),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+    )
+    db.add(rt)
+    record_audit_event(
+        db,
+        user_id=viewer.id,
+        user_role=viewer.role,
+        action="VIEWER_SANDBOX_LOGIN",
+        justification="Authenticated read-only VIEWER sandbox session",
+    )
+    db.commit()
+
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+        user=UserOut.model_validate(viewer),
+    )
+
+
 @router.post("/login", response_model=TokenResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     client_ip = request.client.host if request.client else "unknown"
-    rate_key = f"{client_ip}:{payload.username.lower()}"
+    ident = payload.username.strip()
+    rate_key = f"{client_ip}:{ident.lower()}"
     login_rate_limiter.check_and_record(rate_key)
 
-    user = db.query(User).filter(User.username == payload.username).first()
+    user = db.query(User).filter((User.username == ident) | (User.email == ident)).first()
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         record_audit_event(
             db,

@@ -144,6 +144,30 @@ def test_rbac_and_security_controls(client):
     assert sqli.status_code == 200
     assert isinstance(sqli.json(), list)
 
+    # 8. Read-only VIEWER sandbox endpoint issues VIEWER token and enforces read-only RBAC
+    sb_resp = client.post("/api/v1/auth/viewer-sandbox")
+    assert sb_resp.status_code == 200
+    sb_data = sb_resp.json()
+    assert sb_data["user"]["role"] == "VIEWER"
+    sb_headers = {"Authorization": f"Bearer {sb_data['access_token']}"}
+    assert client.get("/api/v1/projects", headers=sb_headers).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/projects",
+            json={"project_code": "SB-BLOCK", "name": "Blocked", "nh_number": "NH-1", "state": "UP"},
+            headers=sb_headers,
+        ).status_code
+        == 403
+    )
+
+    # 9. Login by email works as well as username
+    email_login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "reviewer@nhai-sentinel.local", "password": "Sentinel@2026!"},
+    )
+    assert email_login.status_code == 200
+    assert email_login.json()["user"]["role"] == "REVIEWER"
+
     # 8. Production bootstrap admin helper creates ADMIN idempotently from env
     from app.core.database import SessionLocal
     from app.main import bootstrap_admin_if_configured, settings as app_settings

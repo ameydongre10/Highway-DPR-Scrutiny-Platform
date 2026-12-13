@@ -25,7 +25,7 @@ services:
       - key: JWT_SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://your-vercel-app.vercel.app
+        value: https://highway-dpr-scrutiny-platform.vercel.app,http://localhost:5173
       - key: STORAGE_BACKEND
         value: local
       - key: LOCAL_STORAGE_DIR
@@ -38,5 +38,7 @@ services:
         value: "false"
       - key: ENABLE_PUBLIC_DEMO_CREDENTIALS
         value: "false"
+      - key: ENABLE_VIEWER_SANDBOX
+        value: "true"
       - key: VISION_ASSIST_ENABLED
         value: "false"
