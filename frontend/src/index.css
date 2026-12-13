@@ -1,0 +1,60 @@
+@import 'leaflet/dist/leaflet.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+    color: #0f172a;
+    background-color: #f8fafc;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 #f1f5f9;
+  }
+
+  :focus-visible {
+    outline: 2px solid #1d4ed8;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.heading-balance {
+  text-wrap: balance;
+}
+
+/* Custom hairline table discipline */
+.nhai-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.nhai-table th {
+  text-align: left;
+  font-weight: 600;
+  color: #334155;
+  background-color: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0.55rem 0.75rem;
+  white-space: nowrap;
+}
+
+.nhai-table td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 0.55rem 0.75rem;
+  vertical-align: top;
+}
+
+.nhai-table tbody tr:hover {
+  background-color: #f8fafc;
+}

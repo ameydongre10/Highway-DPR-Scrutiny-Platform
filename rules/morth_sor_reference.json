@@ -1,0 +1,89 @@
+{
+  "pack_id": "MORTH-SOR-BASELINE",
+  "title": "Configurable MoRTH / State BSR Reference Schedule of Rates",
+  "version": "2024.1.0",
+  "currency": "INR",
+  "notes": "Configurable reference bands for rate variance screening. Projects may override with state-specific PWD/NHAI SoR JSON packs.",
+  "items": [
+    {
+      "sor_code": "MORTH-3.01",
+      "description_keywords": ["excavation", "earthwork", "ordinary soil", "roadway"],
+      "category": "EARTHWORK",
+      "unit": "CUM",
+      "reference_rate_inr": "165.00",
+      "tolerance_pct": 25.0
+    },
+    {
+      "sor_code": "MORTH-3.05",
+      "description_keywords": ["embankment", "subgrade", "compacted", "borrow earth"],
+      "category": "EARTHWORK",
+      "unit": "CUM",
+      "reference_rate_inr": "385.00",
+      "tolerance_pct": 25.0
+    },
+    {
+      "sor_code": "MORTH-4.01",
+      "description_keywords": ["granular sub-base", "gsb", "sub base"],
+      "category": "PAVEMENT_GRANULAR",
+      "unit": "CUM",
+      "reference_rate_inr": "1850.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-4.06",
+      "description_keywords": ["wet mix macadam", "wmm"],
+      "category": "PAVEMENT_GRANULAR",
+      "unit": "CUM",
+      "reference_rate_inr": "2150.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-5.05",
+      "description_keywords": ["dense bituminous macadam", "dbm"],
+      "category": "PAVEMENT_BITUMINOUS",
+      "unit": "CUM",
+      "reference_rate_inr": "8450.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-5.07",
+      "description_keywords": ["bituminous concrete", "bc", "wearing course"],
+      "category": "PAVEMENT_BITUMINOUS",
+      "unit": "CUM",
+      "reference_rate_inr": "9650.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-17.01",
+      "description_keywords": ["pcc m15", "concrete m15", "levelling course"],
+      "category": "STRUCTURES_CONCRETE",
+      "unit": "CUM",
+      "reference_rate_inr": "5400.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-17.03",
+      "description_keywords": ["rcc m30", "concrete m30", "substructure", "box culvert"],
+      "category": "STRUCTURES_CONCRETE",
+      "unit": "CUM",
+      "reference_rate_inr": "7600.00",
+      "tolerance_pct": 20.0
+    },
+    {
+      "sor_code": "MORTH-16.03",
+      "description_keywords": ["hySD", "fe500", "reinforcement", "tmt steel"],
+      "category": "STRUCTURES_STEEL",
+      "unit": "MT",
+      "reference_rate_inr": "72500.00",
+      "tolerance_pct": 18.0
+    },
+    {
+      "sor_code": "MORTH-8.11",
+      "description_keywords": ["crash barrier", "w-beam", "metal beam"],
+      "category": "ROAD_FURNITURE",
+      "unit": "RM",
+      "reference_rate_inr": "3450.00",
+      "tolerance_pct": 25.0
+    }
+  ]
+}
