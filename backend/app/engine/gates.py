@@ -10,16 +10,17 @@ def evaluate_gate_1(findings: list[Finding]) -> Dict:
     Rules:
       - Only CONFIRMED findings with gate_1_blocker=True (not REJECTED) block submission.
       - POTENTIAL findings NEVER auto-block submission.
-      - UNABLE_TO_VALIDATE findings are counted prominently (never treated silently as compliant).
+      - UNABLE_TO_VALIDATE findings never count as compliant: while any is open (not REJECTED by an
+        officer) the gate reports UNABLE_TO_VALIDATE instead of PASSED.
     """
     blockers = [
         f for f in findings
         if f.proof_class == "CONFIRMED" and f.gate_1_blocker and f.status != "REJECTED"
     ]
     potential = [f for f in findings if f.proof_class == "POTENTIAL" and f.status != "REJECTED"]
-    unable = [f for f in findings if f.proof_class == "UNABLE_TO_VALIDATE"]
+    unable = [f for f in findings if f.proof_class == "UNABLE_TO_VALIDATE" and f.status != "REJECTED"]
 
-    status = "BLOCKED" if len(blockers) > 0 else "PASSED"
+    status = "BLOCKED" if blockers else ("UNABLE_TO_VALIDATE" if unable else "PASSED")
     return {
         "gate1_status": status,
         "blocker_count": len(blockers),

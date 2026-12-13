@@ -18,11 +18,10 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit_event
 from app.core.config import get_settings
 from app.core.security import hash_password
-from app.core.storage import get_blob_store
+from app.core.storage import blob_is_available, save_blob
 from app.engine.pipeline import execute_scrutiny_pipeline
 from app.models.core import (
     Document,
-    DocumentBlob,
     HighwayPackage,
     IngestionJob,
     Project,
@@ -191,13 +190,7 @@ def _store_doc(
     data: bytes,
     uploaded_by: str,
 ) -> Document:
-    blob_store = get_blob_store()
-    sha256, storage_key, size_bytes = blob_store.put_bytes(data, file_ext)
-    blob = db.query(DocumentBlob).filter(DocumentBlob.sha256 == sha256).first()
-    if not blob:
-        blob = DocumentBlob(sha256=sha256, storage_key=storage_key, size_bytes=size_bytes, mime_type=mime)
-        db.add(blob)
-        db.flush()
+    blob = save_blob(db, data, file_ext, mime)
 
     doc = Document(
         project_id=project.id,
@@ -206,8 +199,8 @@ def _store_doc(
         original_filename=filename,
         category=category,
         file_ext=file_ext,
-        sha256=sha256,
-        size_bytes=size_bytes,
+        sha256=blob.sha256,
+        size_bytes=blob.size_bytes,
         extraction_status="PENDING",
         uploaded_by=uploaded_by,
     )
@@ -491,6 +484,13 @@ def ensure_viewer_sandbox_seeded(db: Session) -> User:
         db.refresh(viewer)
 
     nh44 = db.query(Project).filter(Project.project_code == "NH44-SYNTH-01").first()
+    if nh44:
+        docs = db.query(Document).filter(Document.project_id == nh44.id).all()
+        if not all(blob_is_available(db, d.blob) for d in docs):
+            # Files seeded before database copies existed were lost when the host restarted: rebuild the demo
+            db.delete(nh44)
+            db.commit()
+            nh44 = None
     if not nh44:
         # Temporarily seed synthetic benchmark datasets using viewer/system id without creating privileged demo accounts
         lead_or_viewer = db.query(User).filter(User.role.in_(["ADMIN", "LEAD_ENGINEER"])).first() or viewer

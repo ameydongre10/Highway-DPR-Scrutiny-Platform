@@ -11,8 +11,9 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from app.core.config import get_settings
 from app.engine.normalizer import format_meters_to_chainage
-from app.engine.rules_loader import evaluate_operator, is_rule_applicable, load_rule_pack
+from app.engine.rules_loader import is_rule_applicable, load_rule_pack, resolve_threshold
 from app.engine.schedule_d import check_with_schedule_d
 from app.models.core import (
     BOQItem,
@@ -22,6 +23,9 @@ from app.models.core import (
     Project,
     ScheduleDeviation,
 )
+
+
+ROUNDING_TOLERANCE = 0.002  # 0.2 %: values this close to a limit are software rounding, not a design choice
 
 
 @dataclass
@@ -150,7 +154,8 @@ def verify_three_way_reconciliation(
     grouped: Dict[Tuple[str, str, str], Dict[str, List[CanonicalEntity]]] = defaultdict(lambda: defaultdict(list))
     roles_in_project = set()
     for ent in entities:
-        if ent.entity_type in ("BRIDGE", "CULVERT", "VUP", "PUP", "CURVE"):
+        listed_by_chainage = "structure_type" in (ent.attributes or {})  # compared in cross_document.py
+        if ent.entity_type in ("BRIDGE", "CULVERT", "VUP", "PUP", "CURVE") and not listed_by_chainage:
             grouped[(ent.track, ent.entity_type, ent.canonical_id)][ent.source_role].append(ent)
             roles_in_project.add(ent.source_role)
 
@@ -306,11 +311,12 @@ def verify_schedule_b(
     """Verify Schedule B TCS interval continuity, gaps, overlaps, and length arithmetic per track."""
     findings: List[FindingCandidate] = []
     sched_segs = [s for s in segments if s.source_type == "SCHEDULE_B"]
-    by_track: Dict[str, List[ChainageSegment]] = defaultdict(list)
+    # Each schedule is swept on its own: two documents covering the same road are not an overlap
+    by_track: Dict[Tuple[str, str], List[ChainageSegment]] = defaultdict(list)
     for seg in sched_segs:
-        by_track[seg.track].append(seg)
+        by_track[(seg.track, seg.source_document_id)].append(seg)
 
-    for track, segs in sorted(by_track.items()):
+    for (track, _doc_id), segs in sorted(by_track.items(), key=lambda kv: kv[0]):
         segs_sorted = sorted(segs, key=lambda x: (x.start_chainage_m, x.end_chainage_m))
         prev: Optional[ChainageSegment] = None
         for seg in segs_sorted:
@@ -463,14 +469,16 @@ def verify_geometry_rules(
                 rule,
                 road_configuration=project.road_configuration,
                 terrain_type=project.terrain_type,
-                design_speed_kmph=project.design_speed_kmph,
+                design_speed_kmph=int(attrs.get("design_speed_kmph") or project.design_speed_kmph),
                 track=ent.track,
                 attributes=attrs,
             ):
                 continue
 
             actual_val = float(attrs[param])
-            threshold = float(rule["threshold"])
+            threshold = resolve_threshold(rule, attrs)
+            if threshold is None or abs(actual_val - threshold) <= ROUNDING_TOLERANCE * threshold:
+                continue
             operator = rule["operator"]
 
             res = check_with_schedule_d(
@@ -519,7 +527,7 @@ def verify_geometry_rules(
                     FindingCandidate(
                         category="GEOMETRY_COMPLIANCE",
                         severity=rule["severity"],
-                        proof_class="CONFIRMED",
+                        proof_class=rule.get("proof_class", "CONFIRMED"),
                         gate_1_blocker=bool(rule.get("gate_1_blocker", False)),
                         title=f"{rule['standard']} Non-Compliance on {ent.canonical_id}: {param}",
                         description=(
@@ -551,12 +559,15 @@ def verify_geometry_rules(
 def _match_sor_item(description: str, unit: str, sor_items: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     desc_l = description.lower()
     unit_u = unit.upper().strip()
+    best, best_score = None, 0
     for item in sor_items:
         if item["unit"].upper() != unit_u:
             continue
-        if any(kw.lower() in desc_l for kw in item.get("description_keywords", [])):
-            return item
-    return None
+        # The longest matching keyword is the most specific ("granular sub-base" beats "compacted")
+        score = max((len(kw) for kw in item.get("description_keywords", []) if kw.lower() in desc_l), default=0)
+        if score > best_score:
+            best, best_score = item, score
+    return best
 
 
 def verify_boq_and_finance(
@@ -568,20 +579,26 @@ def verify_boq_and_finance(
     findings: List[FindingCandidate] = []
 
     # 1. Live Excel formula errors (#REF!, #DIV/0!, #N/A, #VALUE!, #NAME?, #NUM!)
+    grouped: Dict[Tuple[str, str, str], List[Dict[str, Any]]] = defaultdict(list)
     for err in formula_errors:
-        doc = docs_by_id[err["document_id"]]
+        grouped[(err["document_id"], err["sheet_name"], err["error_token"])].append(err)
+    for (doc_id, sheet, token), errs in grouped.items():
+        doc = docs_by_id[doc_id]
+        cells = list(dict.fromkeys(e["cell_ref"] for e in errs))
+        shown = ", ".join(cells[:10]) + (" ..." if len(cells) > 10 else "")
+        where = f"{sheet}!{cells[0]}" if len(cells) == 1 else f"{len(cells)} Cells of {sheet}"
         findings.append(
             FindingCandidate(
                 category="FORMULA_CORRUPTION",
                 severity="CRITICAL",
                 proof_class="CONFIRMED",
                 gate_1_blocker=True,
-                title=f"Excel Formula Error {err['error_token']} in {err['sheet_name']}!{err['cell_ref']}",
-                description=f"Workbook '{doc.original_filename}' contains formula error {err['error_token']} at {err['sheet_name']}!{err['cell_ref']} (formula: {err['formula']}).",
+                title=f"Excel Formula Error {token} in {where}",
+                description=f"Workbook '{doc.original_filename}', sheet '{sheet}', shows {token} in: {shown}.",
                 verification_method="OpenPyXL Formula & Cached Value Audit",
-                extracted_value=f"{err['error_token']} ({err['formula']})",
+                extracted_value=f"{token} ({shown})"[:250],
                 expected_value="Valid numeric calculation without Excel error tokens",
-                evidences=[_ev_from_doc(doc, err.get("page_number", 1), None, "PRIMARY", f"{err['sheet_name']}!{err['cell_ref']}")],
+                evidences=[_ev_from_doc(doc, errs[0].get("page_number", 1), None, "PRIMARY", f"{sheet}!{shown}")],
             )
         )
 
@@ -612,7 +629,7 @@ def verify_boq_and_finance(
         item.verified_amount = expected_amt
         item.arithmetic_variance = variance
 
-        if abs(variance) > Decimal("1.00"):
+        if abs(variance) > max(Decimal("10.00"), abs(expected_amt) * Decimal("0.000001")):
             findings.append(
                 FindingCandidate(
                     category="BOQ_ARITHMETIC",
@@ -641,7 +658,7 @@ def verify_boq_and_finance(
             item.category = sor_match["category"]
             pct_diff = ((Decimal(item.stated_rate) - ref_rate) / ref_rate) * Decimal("100")
             tol = Decimal(str(sor_match.get("tolerance_pct", 20.0)))
-            if abs(pct_diff) > tol:
+            if get_settings().SOR_REFERENCE_CHECK and abs(pct_diff) > tol:
                 exposure = (abs(Decimal(item.stated_rate) - ref_rate) * Decimal(item.stated_quantity)).quantize(Decimal("0.01"))
                 findings.append(
                     FindingCandidate(
@@ -678,7 +695,13 @@ def verify_boq_and_finance(
                 for j in range(i + 1, len(non_empty_items)):
                     it_a = non_empty_items[i]
                     it_b = non_empty_items[j]
-                    if it_a.unit != it_b.unit:
+                    if it_a.unit != it_b.unit or not it_a.stated_amount or not it_b.stated_amount:
+                        continue
+                    # The same work item legitimately appears in several sub-estimates with its own quantity
+                    if it_a.source_sheet != it_b.source_sheet and it_a.stated_quantity != it_b.stated_quantity:
+                        continue
+                    # Different rates mean different work, however alike the wording (soil vs rock excavation)
+                    if abs(it_a.stated_rate - it_b.stated_rate) > max(it_a.stated_rate, it_b.stated_rate) * Decimal("0.005"):
                         continue
                     sim = float(sim_matrix[i, j])
                     if sim >= 0.84:
@@ -716,6 +739,37 @@ def verify_boq_and_finance(
         except ValueError:
             pass
 
+    # 3b. The same item should carry the same rate in every sub-estimate
+    by_item: Dict[Tuple[str, str], List[BOQItem]] = defaultdict(list)
+    for it in boq_items:
+        if len(it.description) >= 25 and it.stated_rate > 0 and it.stated_quantity > 0:
+            by_item[(" ".join(it.description.lower().split()), it.unit.rstrip("."))].append(it)
+    for group in by_item.values():
+        low, high = min(group, key=lambda i: i.stated_rate), max(group, key=lambda i: i.stated_rate)
+        if high.stated_rate - low.stated_rate <= low.stated_rate * Decimal("0.005"):
+            continue
+        findings.append(
+            FindingCandidate(
+                category="RATE_INCONSISTENCY",
+                severity="MAJOR",
+                proof_class="POTENTIAL",
+                gate_1_blocker=False,
+                title=f"Same Item Priced at {low.stated_rate:,.2f} and {high.stated_rate:,.2f} per {low.unit} (Items {low.item_no} & {high.item_no})",
+                description=(
+                    f"'{low.description[:120]}' is priced at ₹{low.stated_rate:,.2f} in sheet '{low.source_sheet}' "
+                    f"but ₹{high.stated_rate:,.2f} in sheet '{high.source_sheet}'."
+                ),
+                verification_method="Rate Comparison Across Sub-estimates",
+                extracted_value=f"{high.source_sheet}: ₹{high.stated_rate:,.2f}",
+                expected_value=f"{low.source_sheet}: ₹{low.stated_rate:,.2f}",
+                financial_impact_inr=((high.stated_rate - low.stated_rate) * high.stated_quantity).quantize(Decimal("0.01")),
+                evidences=[
+                    _ev_from_doc(docs_by_id[i.source_document_id], i.source_page, i.source_bbox, role, f"{i.source_sheet} item {i.item_no}: {i.description[:120]}")
+                    for i, role in ((low, "PRIMARY"), (high, "COMPARISON"))
+                ],
+            )
+        )
+
     # 4. Stratified MAD statistical outlier detection (N >= 8 guard, grouped by category & unit, k = 3.5, strictly POTENTIAL)
     strata: Dict[Tuple[str, str], List[BOQItem]] = defaultdict(list)
     for it in boq_items:
@@ -723,6 +777,8 @@ def verify_boq_and_finance(
             strata[(it.category, it.unit)].append(it)
 
     for (cat, unit), group in strata.items():
+        if cat == "GENERAL":  # Unclassified items are not alike, so their rates cannot be compared
+            continue
         if len(group) < 8:
             # Mandatory N >= 8 safeguard
             continue

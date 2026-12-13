@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -77,6 +78,35 @@ def snapshot_rule_version(db: Session, pack_id: str) -> RuleVersion:
     return rv
 
 
+_CONDITION_RE = re.compile(r"^(\w+)\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?)$")
+
+
+def _condition_holds(applicability: Dict[str, Any], attributes: Dict[str, Any]) -> bool:
+    """Evaluate e.g. 'horizontal_radius_m > 400'. A missing value fails it unless apply_if_unknown is set."""
+    condition = applicability.get("condition")
+    if not condition:
+        return True
+    m = _CONDITION_RE.match(condition)
+    if not m:
+        raise ValueError(f"Unsupported rule condition: {condition!r}")
+    value = attributes.get(m.group(1))
+    if value is None:
+        return bool(applicability.get("apply_if_unknown", False))
+    return evaluate_operator(float(value), m.group(2), float(m.group(3)))
+
+
+def resolve_threshold(rule: Dict[str, Any], attributes: Dict[str, Any]) -> Optional[float]:
+    """Return the numeric limit for this entity, or None when the rule sets no limit for it."""
+    stepped = rule.get("threshold_steps")
+    if not stepped:
+        return float(rule["threshold"])
+    value = attributes.get(stepped["parameter"])
+    if value is None:
+        return None
+    # Steps are ascending; the limit of the next larger tabulated value avoids false violations between steps
+    return next((float(limit) for upper, limit in stepped["steps"] if float(value) <= upper), None)
+
+
 def is_rule_applicable(
     rule: Dict[str, Any],
     *,
@@ -104,13 +134,7 @@ def is_rule_applicable(
     if tracks and track not in tracks:
         return False
 
-    cond = app.get("condition")
-    if cond == "horizontal_radius_m < 2000":
-        r = attributes.get("horizontal_radius_m")
-        if r is None or float(r) >= 2000.0:
-            return False
-
-    return True
+    return _condition_holds(app, attributes)
 
 
 def evaluate_operator(actual: float, operator: str, threshold: float) -> bool:

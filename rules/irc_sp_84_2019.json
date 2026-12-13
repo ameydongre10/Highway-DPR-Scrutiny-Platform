@@ -1,38 +1,17 @@
 {
   "pack_id": "IRC:SP:84-2019",
   "title": "Manual of Specifications and Standards for Four Laning of Highways",
-  "version": "2019.1.0",
+  "version": "2019.3.0",
   "effective_date": "2019-01-01",
   "applicable_configurations": ["4-LANE", "4-LANE_DIVIDED"],
-  "notes": "Thresholds are conditioned by terrain class, design speed, and track type. Schedule-D approved deviations override default statutory checks.",
+  "notes": "Limits transcribed from Section 2 of the manual and, where the manual defers to it, IRC:73-1980. Schedule-D approved deviations override the base limits.",
   "rules": [
     {
-      "rule_id": "IRC84-HORIZ-RADIUS-PLAIN-100",
+      "rule_id": "IRC84-HORIZ-RADIUS-ABSOLUTE-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.2 (Horizontal Alignment - Radii of Horizontal Curves)",
-      "description": "Minimum horizontal curve radius for 100 km/h ruling design speed in plain/rolling terrain",
-      "parameter": "horizontal_radius_m",
-      "operator": ">=",
-      "threshold": 400.0,
-      "absolute_minimum": 250.0,
-      "unit": "m",
-      "applicability": {
-        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
-        "terrain_types": ["PLAIN", "ROLLING"],
-        "design_speed_kmph": 100,
-        "tracks": ["MCW"]
-      },
-      "severity": "CRITICAL",
-      "gate_1_blocker": true,
-      "schedule_d_overridable": true
-    },
-    {
-      "rule_id": "IRC84-HORIZ-RADIUS-PLAIN-80",
-      "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.2 (Horizontal Alignment - Absolute Minimum Radius at 80 km/h)",
-      "description": "Absolute minimum horizontal curve radius where 80 km/h minimum design speed applies in plain/rolling terrain",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.4, Table 2.6 (Radii of Horizontal Curves)",
+      "description": "Absolute minimum radius. No section may be sharper than this.",
       "parameter": "horizontal_radius_m",
       "operator": ">=",
       "threshold": 250.0,
@@ -40,7 +19,6 @@
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["PLAIN", "ROLLING"],
-        "design_speed_kmph": 80,
         "tracks": ["MCW"]
       },
       "severity": "CRITICAL",
@@ -48,11 +26,50 @@
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-HORIZ-RADIUS-HILLY-60",
+      "rule_id": "IRC84-HORIZ-RADIUS-DESIRABLE-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.2 (Horizontal Alignment - Mountainous/Steep Terrain)",
-      "description": "Minimum horizontal curve radius for 60 km/h design speed in mountainous/steep terrain",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.4, Table 2.6 (Radii of Horizontal Curves)",
+      "description": "Desirable minimum radius. A sharper curve is allowed only for sections indicated in Schedule B.",
+      "parameter": "horizontal_radius_m",
+      "operator": ">=",
+      "threshold": 400.0,
+      "unit": "m",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "tracks": ["MCW"],
+        "condition": "horizontal_radius_m >= 250"
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-HORIZ-RADIUS-ABSOLUTE-HILLY",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.4, Table 2.6 (Radii of Horizontal Curves)",
+      "description": "Absolute minimum radius. No section may be sharper than this.",
+      "parameter": "horizontal_radius_m",
+      "operator": ">=",
+      "threshold": 75.0,
+      "unit": "m",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS", "STEEP"],
+        "tracks": ["MCW"]
+      },
+      "severity": "CRITICAL",
+      "gate_1_blocker": true,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-HORIZ-RADIUS-DESIRABLE-HILLY",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.4, Table 2.6 (Radii of Horizontal Curves)",
+      "description": "Desirable minimum radius. A sharper curve is allowed only for sections indicated in Schedule B.",
       "parameter": "horizontal_radius_m",
       "operator": ">=",
       "threshold": 150.0,
@@ -60,19 +77,19 @@
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["MOUNTAINOUS", "STEEP"],
-        "design_speed_kmph": 60,
-        "tracks": ["MCW"]
+        "tracks": ["MCW"],
+        "condition": "horizontal_radius_m >= 75"
       },
-      "severity": "CRITICAL",
-      "gate_1_blocker": true,
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
       "schedule_d_overridable": true
     },
     {
       "rule_id": "IRC84-SUPERELEV-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.1 (Superelevation)",
-      "description": "Maximum permissible superelevation in plain/rolling terrain",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.3 (Super Elevation)",
+      "description": "Maximum superelevation where the radius is below the desirable minimum (also the overall maximum where the radius is not known)",
       "parameter": "superelevation_pct",
       "operator": "<=",
       "threshold": 7.0,
@@ -80,62 +97,157 @@
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["PLAIN", "ROLLING"],
-        "tracks": ["MCW", "RAMP"]
+        "tracks": ["MCW", "RAMP"],
+        "condition": "horizontal_radius_m <= 400",
+        "apply_if_unknown": true
       },
       "severity": "CRITICAL",
       "gate_1_blocker": true,
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-SUPERELEV-HILLY",
+      "rule_id": "IRC84-SUPERELEV-FLAT-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.1 (Superelevation - Mountainous Non-Snowbound)",
-      "description": "Maximum permissible superelevation in mountainous/steep terrain (non-snowbound)",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.3 (Super Elevation)",
+      "description": "Maximum superelevation where the radius is more than the desirable minimum",
       "parameter": "superelevation_pct",
       "operator": "<=",
-      "threshold": 10.0,
+      "threshold": 5.0,
       "unit": "%",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
-        "terrain_types": ["MOUNTAINOUS", "STEEP"],
-        "tracks": ["MCW"]
-      },
-      "severity": "CRITICAL",
-      "gate_1_blocker": true,
-      "schedule_d_overridable": true
-    },
-    {
-      "rule_id": "IRC84-TRANSITION-MIN",
-      "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9.3 (Transition Curves)",
-      "description": "Minimum spiral transition curve length where transition is required (R < 2000 m)",
-      "parameter": "transition_length_m",
-      "operator": ">=",
-      "threshold": 55.0,
-      "unit": "m",
-      "applicability": {
-        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["PLAIN", "ROLLING"],
-        "design_speed_kmph": 100,
-        "tracks": ["MCW"],
-        "condition": "horizontal_radius_m < 2000"
+        "tracks": ["MCW", "RAMP"],
+        "condition": "horizontal_radius_m > 400"
       },
       "severity": "MAJOR",
       "gate_1_blocker": false,
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-TANGENT-MIN",
+      "rule_id": "IRC84-SUPERELEV-HILLY",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.9 (Short Straight Between Same-Direction Curves)",
-      "description": "Minimum intermediate tangent length between successive curves at 100 km/h",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.3 (Super Elevation)",
+      "description": "Maximum superelevation where the radius is below the desirable minimum (also the overall maximum where the radius is not known)",
+      "parameter": "superelevation_pct",
+      "operator": "<=",
+      "threshold": 7.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS", "STEEP"],
+        "tracks": ["MCW", "RAMP"],
+        "condition": "horizontal_radius_m <= 150",
+        "apply_if_unknown": true
+      },
+      "severity": "CRITICAL",
+      "gate_1_blocker": true,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-SUPERELEV-FLAT-HILLY",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.3 (Super Elevation)",
+      "description": "Maximum superelevation where the radius is more than the desirable minimum",
+      "parameter": "superelevation_pct",
+      "operator": "<=",
+      "threshold": 5.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS", "STEEP"],
+        "tracks": ["MCW", "RAMP"],
+        "condition": "horizontal_radius_m > 150"
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-TRANSITION-MIN-100",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.1-2.9.2 read with IRC:73-1980 Clause 9.5.3, Table 17 (Minimum Transition Lengths)",
+      "description": "Minimum transition length by curve radius at 100 km/h. Between tabulated radii the shorter length of the next larger radius is used.",
+      "parameter": "transition_length_m",
+      "operator": ">=",
+      "threshold": "Table 17",
+      "unit": "m",
+      "threshold_steps": {
+        "parameter": "horizontal_radius_m",
+        "steps": [
+          [360, 130],
+          [400, 115],
+          [500, 95],
+          [600, 80],
+          [700, 70],
+          [800, 60],
+          [900, 55],
+          [1000, 50],
+          [1200, 40],
+          [1500, 35],
+          [1800, 30]
+        ]
+      },
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "design_speed_kmph": 100,
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-TRANSITION-MIN-80",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.1-2.9.2 read with IRC:73-1980 Clause 9.5.3, Table 17 (Minimum Transition Lengths)",
+      "description": "Minimum transition length by curve radius at 80 km/h. Between tabulated radii the shorter length of the next larger radius is used.",
+      "parameter": "transition_length_m",
+      "operator": ">=",
+      "threshold": "Table 17",
+      "unit": "m",
+      "threshold_steps": {
+        "parameter": "horizontal_radius_m",
+        "steps": [
+          [240, 90],
+          [300, 75],
+          [360, 60],
+          [400, 55],
+          [500, 45],
+          [600, 35],
+          [700, 35],
+          [800, 30],
+          [900, 30],
+          [1000, 30]
+        ]
+      },
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "design_speed_kmph": 80,
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-TANGENT-MIN-100",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "IRC:73-1980, Clause 9.1.7 (Broken-back Curves: 10 seconds of travel)",
+      "description": "Minimum tangent between two curves in the same direction at 100 km/h. Curve direction is not extracted, so an officer must confirm that it applies.",
       "parameter": "tangent_length_m",
       "operator": ">=",
-      "threshold": 85.0,
+      "threshold": 278.0,
       "unit": "m",
+      "proof_class": "POTENTIAL",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["PLAIN", "ROLLING"],
@@ -147,15 +259,14 @@
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-VERT-GRADIENT-PLAIN",
+      "rule_id": "IRC84-GRADIENT-LIMITING-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.10.2 (Vertical Alignment - Gradients)",
-      "description": "Ruling gradient limit in plain and rolling terrain (3.3% ruling; 5.0% limiting)",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Limiting gradient",
       "parameter": "vertical_gradient_pct",
       "operator": "<=",
       "threshold": 3.3,
-      "limiting_threshold": 5.0,
       "unit": "%",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
@@ -167,19 +278,38 @@
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-VERT-GRADIENT-HILLY",
+      "rule_id": "IRC84-GRADIENT-RULING-PLAIN",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.10.2 (Vertical Alignment - Mountainous Gradients)",
-      "description": "Ruling gradient limit in mountainous/steep terrain (5.0% ruling; 6.0% limiting)",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Ruling gradient. Steeper grades up to the limiting gradient need justification (difficult situation, short length).",
       "parameter": "vertical_gradient_pct",
       "operator": "<=",
-      "threshold": 5.0,
-      "limiting_threshold": 6.0,
+      "threshold": 2.5,
       "unit": "%",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
-        "terrain_types": ["MOUNTAINOUS", "STEEP"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "tracks": ["MCW"],
+        "condition": "vertical_gradient_pct <= 3.3"
+      },
+      "severity": "MINOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-GRADIENT-LIMITING-MOUNTAINOUS",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Limiting gradient",
+      "parameter": "vertical_gradient_pct",
+      "operator": "<=",
+      "threshold": 6.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS"],
         "tracks": ["MCW"]
       },
       "severity": "MAJOR",
@@ -187,14 +317,73 @@
       "schedule_d_overridable": true
     },
     {
+      "rule_id": "IRC84-GRADIENT-RULING-MOUNTAINOUS",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Ruling gradient. Steeper grades up to the limiting gradient need justification (difficult situation, short length).",
+      "parameter": "vertical_gradient_pct",
+      "operator": "<=",
+      "threshold": 5.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS"],
+        "tracks": ["MCW"],
+        "condition": "vertical_gradient_pct <= 6.0"
+      },
+      "severity": "MINOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-GRADIENT-LIMITING-STEEP",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Limiting gradient",
+      "parameter": "vertical_gradient_pct",
+      "operator": "<=",
+      "threshold": 7.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["STEEP"],
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-GRADIENT-RULING-STEEP",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.6.2, Table 2.8 (Gradients)",
+      "description": "Ruling gradient. Steeper grades up to the limiting gradient need justification (difficult situation, short length).",
+      "parameter": "vertical_gradient_pct",
+      "operator": "<=",
+      "threshold": 6.0,
+      "unit": "%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["STEEP"],
+        "tracks": ["MCW"],
+        "condition": "vertical_gradient_pct <= 7.0"
+      },
+      "severity": "MINOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
       "rule_id": "IRC84-CREST-K-100",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.10.3 / IRC:73 (Summit Vertical Curve K-value for SSD at 100 km/h)",
-      "description": "Minimum summit/crest vertical curve K-value (L/|g1-g2|) for stopping sight distance at 100 km/h",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 180 m at 100 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum summit curve K-value (L/|g1-g2|) for safe stopping sight distance at 100 km/h",
       "parameter": "crest_k_value",
       "operator": ">=",
-      "threshold": 74.0,
+      "threshold": 73.6,
       "unit": "m/%",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
@@ -207,14 +396,54 @@
       "schedule_d_overridable": true
     },
     {
+      "rule_id": "IRC84-CREST-K-80",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 130 m at 80 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum summit curve K-value (L/|g1-g2|) for safe stopping sight distance at 80 km/h",
+      "parameter": "crest_k_value",
+      "operator": ">=",
+      "threshold": 38.4,
+      "unit": "m/%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "design_speed_kmph": 80,
+        "tracks": ["MCW"]
+      },
+      "severity": "CRITICAL",
+      "gate_1_blocker": true,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-CREST-K-60",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 90 m at 60 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum summit curve K-value (L/|g1-g2|) for safe stopping sight distance at 60 km/h",
+      "parameter": "crest_k_value",
+      "operator": ">=",
+      "threshold": 18.4,
+      "unit": "m/%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING", "MOUNTAINOUS", "STEEP"],
+        "design_speed_kmph": 60,
+        "tracks": ["MCW"]
+      },
+      "severity": "CRITICAL",
+      "gate_1_blocker": true,
+      "schedule_d_overridable": true
+    },
+    {
       "rule_id": "IRC84-SAG-K-100",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.10.3 / IRC:73 (Valley/Sag Vertical Curve K-value at 100 km/h)",
-      "description": "Minimum sag/valley vertical curve K-value for headlight sight distance at 100 km/h",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 180 m at 100 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum valley curve K-value for headlight sight distance at 100 km/h",
       "parameter": "sag_k_value",
       "operator": ">=",
-      "threshold": 41.0,
+      "threshold": 41.5,
       "unit": "m/%",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
@@ -227,14 +456,54 @@
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-SHOULDER-PAVED",
+      "rule_id": "IRC84-SAG-K-80",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.5 (Width of Shoulders - Paved Shoulder)",
-      "description": "Minimum paved shoulder width on 4-lane divided highway in open country",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 130 m at 80 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum valley curve K-value for headlight sight distance at 80 km/h",
+      "parameter": "sag_k_value",
+      "operator": ">=",
+      "threshold": 27.9,
+      "unit": "m/%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING"],
+        "design_speed_kmph": 80,
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-SAG-K-60",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.9.5, Table 2.7 (Safe Stopping Sight Distance 90 m at 60 km/h) read with Clause 2.9.6.4 and IRC:SP:23",
+      "description": "Minimum valley curve K-value for headlight sight distance at 60 km/h",
+      "parameter": "sag_k_value",
+      "operator": ">=",
+      "threshold": 17.4,
+      "unit": "m/%",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING", "MOUNTAINOUS", "STEEP"],
+        "design_speed_kmph": 60,
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-SHOULDER-PAVED-PLAIN",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.6.1, Table 2.3 (Width of Shoulders)",
+      "description": "Paved shoulder width in plain/rolling terrain",
       "parameter": "paved_shoulder_width_m",
       "operator": ">=",
-      "threshold": 1.5,
+      "threshold": 2.5,
       "unit": "m",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
@@ -246,11 +515,30 @@
       "schedule_d_overridable": true
     },
     {
+      "rule_id": "IRC84-SHOULDER-PAVED-HILLY",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.6.1, Table 2.4 (Width of Shoulders)",
+      "description": "Paved shoulder width in mountainous/steep terrain",
+      "parameter": "paved_shoulder_width_m",
+      "operator": ">=",
+      "threshold": 1.5,
+      "unit": "m",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["MOUNTAINOUS", "STEEP"],
+        "tracks": ["MCW"]
+      },
+      "severity": "MAJOR",
+      "gate_1_blocker": false,
+      "schedule_d_overridable": true
+    },
+    {
       "rule_id": "IRC84-VUP-CLEARANCE",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.12.2 (Vehicular Underpass Vertical Clearance)",
-      "description": "Minimum vertical clearance at Vehicular Underpasses (VUP)",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.10.2 (Vertical and Horizontal Clearance at Underpasses)",
+      "description": "Minimum vertical clearance at a Vehicular Underpass (VUP)",
       "parameter": "vup_vertical_clearance_m",
       "operator": ">=",
       "threshold": 5.5,
@@ -265,15 +553,35 @@
       "schedule_d_overridable": true
     },
     {
-      "rule_id": "IRC84-PUP-CLEARANCE",
+      "rule_id": "IRC84-LVUP-SVUP-CLEARANCE",
       "standard": "IRC:SP:84-2019",
-      "rule_version": "2019.1.0",
-      "clause_ref": "Section 2, Clause 2.12.3 (Pedestrian/Cattle Underpass Vertical Clearance)",
-      "description": "Minimum vertical clearance at Pedestrian/Cattle Underpasses (PUP/CUP)",
-      "parameter": "pup_vertical_clearance_m",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 2, Clause 2.10.2 (Vertical and Horizontal Clearance at Underpasses)",
+      "description": "Minimum vertical clearance at a Light or Smaller Vehicular Underpass (LVUP/SVUP)",
+      "parameter": "lvup_vertical_clearance_m",
       "operator": ">=",
       "threshold": 4.0,
       "unit": "m",
+      "applicability": {
+        "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
+        "terrain_types": ["PLAIN", "ROLLING", "MOUNTAINOUS", "STEEP"],
+        "tracks": ["MCW", "SR_LHS", "SR_RHS"]
+      },
+      "severity": "CRITICAL",
+      "gate_1_blocker": true,
+      "schedule_d_overridable": true
+    },
+    {
+      "rule_id": "IRC84-PUP-HEADROOM",
+      "standard": "IRC:SP:84-2019",
+      "rule_version": "2019.3.0",
+      "clause_ref": "Section 9, Clause 9.8.5.2 (Half-subway / depressed PUP)",
+      "description": "Headroom of 3 m described for a pedestrian underpass. The manual sets no other PUP clearance in Section 2, so an officer must confirm that it applies.",
+      "parameter": "pup_vertical_clearance_m",
+      "operator": ">=",
+      "threshold": 3.0,
+      "unit": "m",
+      "proof_class": "POTENTIAL",
       "applicability": {
         "road_configurations": ["4-LANE", "4-LANE_DIVIDED"],
         "terrain_types": ["PLAIN", "ROLLING", "MOUNTAINOUS", "STEEP"],

@@ -1,5 +1,6 @@
 from app.models.core import (
     AuditEvent,
+    BlobContent,
     BOQItem,
     CanonicalEntity,
     ChainageSegment,
@@ -22,6 +23,7 @@ from app.models.core import (
 
 __all__ = [
     "AuditEvent",
+    "BlobContent",
     "BOQItem",
     "CanonicalEntity",
     "ChainageSegment",
